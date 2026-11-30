@@ -114,6 +114,8 @@ def test_database(t: Target, tmp_path):
         assert types.get("order_totals") == "view"
         assert {"products", "orders", "order_items"} <= set(types), types
         assert "events_2024" not in types, "partitions are skipped by default"
+        view_sql = next((r.string("definition") for r in datasets if lc(r.string("name")) == "order_totals"), None)
+        assert view_sql is not None and "orders" in view_sql.lower(), "view definition " + str(view_sql)
         names = [r.string("name") for r in datasets]
 
         # fields

@@ -5,7 +5,7 @@
   "protocol": "sql",
   "category": "relational",
   "status": "verified",
-  "description": "MySQL 5.7 and later, MariaDB 10.3 and later (detected from the version banner), and compatible services (Aurora MySQL, Cloud SQL, Azure Database for MySQL, PlanetScale). A MySQL database is what other systems call a schema, so the hierarchy has one level, database. Reads information_schema; one connection serves every database.",
+  "description": "MySQL 5.7 and later, MariaDB 10.3 and later (detected from the version banner), and compatible services (Aurora MySQL, Cloud SQL, Azure Database for MySQL, PlanetScale). A MySQL database is what other systems call a schema, so the hierarchy has one level, database. Reads information_schema; one connection serves every database. Each information_schema table in a query is filtered by the database itself, never only through a join: MySQL 5.6 and 5.7 otherwise read that table for every database on the server, which on a server with thousands of databases (Ensembl's public server has over 26,000) takes many minutes. For the same reason a database's size is not read: it would sum every table on the server.",
   "aliases": ["mariadb", "aurora_mysql"],
   "dialect": "mysql",
   "properties": [
@@ -82,9 +82,7 @@
     "databases": {
       "entity": "container",
       "sql": [
-        "select s.schema_name as name, s.default_character_set_name as charset,",
-        "       (select sum(t.data_length + t.index_length) from information_schema.tables t",
-        "         where t.table_schema = s.schema_name) as size_bytes",
+        "select s.schema_name as name, s.default_character_set_name as charset",
         "from information_schema.schemata s",
         "order by s.schema_name"
       ]
@@ -101,7 +99,8 @@
         "       t.data_length + t.index_length as size_bytes, t.create_time as created_at, t.update_time as updated_at,",
         "       t.engine as engine, v.view_definition as definition",
         "from information_schema.tables t",
-        "left join information_schema.views v on v.table_schema = t.table_schema and v.table_name = t.table_name",
+        "left join (select table_name, view_definition from information_schema.views",
+        "            where table_schema = {{database}}) v on v.table_name = t.table_name",
         "where t.table_schema = {{database}}",
         "  [[and cast(t.table_name as binary) > cast({{after}} as binary)]]",
         "order by cast(t.table_name as binary)",
@@ -135,6 +134,7 @@
         "  on k.constraint_schema = tc.constraint_schema and k.constraint_name = tc.constraint_name",
         " and k.table_name = tc.table_name",
         "where tc.table_schema = {{database}} and tc.table_name in ({{datasets}})",
+        "  and k.table_schema = {{database}} and k.table_name in ({{datasets}})",
         "  and tc.constraint_type in ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY')",
         "order by k.table_name, k.constraint_name, k.ordinal_position"
       ],
