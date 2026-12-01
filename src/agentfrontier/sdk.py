@@ -33,7 +33,7 @@ from .engine import Detected, EngineSession
 from .errors import AgentFrontierError, root_message
 from .governance.enforce import GovernedSession, Governance
 from .model import ConnectionConfig, Record, SessionStats, TestResult
-from .pipeline import Pipeline, PipelineConfig, RunListener, RunReport
+from .pipeline import Cancellation, Pipeline, PipelineConfig, RunListener, RunReport
 from .protocols import Protocol, ProtocolContext
 from .protocols.files import FilesProtocol
 from .protocols.http import HttpProtocol
@@ -268,8 +268,11 @@ class AgentFrontier:
 
     # --------------------------------------------------------------------------------------------- pipelines
 
-    def run(self, config: PipelineConfig, listener: RunListener | None = None) -> RunReport:
-        return Pipeline(self, config, listener).run()
+    def run(self, config: PipelineConfig, listener: RunListener | None = None,
+            cancellation: Cancellation | None = None) -> RunReport:
+        """Runs a pipeline. ``cancellation.cancel()`` from another thread stops it: the report is then
+        ``CANCELLED``."""
+        return Pipeline(self, config, listener, cancellation).run()
 
     def capabilities(self, type_: str) -> list[Record]:
         """``capability`` records of a definition (by id or alias): what the connector can read and how (spec

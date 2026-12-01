@@ -10,7 +10,7 @@ from .errors import AgentFrontierError
 from .incremental import CheckpointStore, FileCheckpointStore, MemoryCheckpointStore
 from .model import (AuthConfig, Category, Column, ConnectionConfig, Page, QueryRequest, QueryResult, Record, Scope,
                     SessionStats, Snapshot, SourceInfo, TestResult)
-from .pipeline import Pipeline, PipelineConfig, RunReport
+from .pipeline import Cancellation, Pipeline, PipelineConfig, RunReport
 from .sdk import AgentFrontier
 from .secrets import SecretResolver, Secrets
 from .sinks import MemorySink, RunContext, Sink, SinkProvider
@@ -20,7 +20,7 @@ SourceSession = EngineSession
 __version__ = "0.4.0"
 
 __all__ = [
-    "AgentFrontier", "AgentFrontierError", "AuthConfig", "Category", "CheckpointStore", "Column", "ConnectionConfig",
+    "AgentFrontier", "AgentFrontierError", "AuthConfig", "Cancellation", "Category", "CheckpointStore", "Column", "ConnectionConfig",
     "DefinitionRegistry", "FileCheckpointStore", "MemoryCheckpointStore", "EngineSession", "EnvelopeBuilder", "Event", "Facts", "Level", "MemorySink", "Page",
     "Pipeline", "PipelineConfig",
     "QueryRequest", "QueryResult", "Record", "RunContext", "RunReport", "Scope", "SecretResolver", "Secrets",

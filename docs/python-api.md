@@ -27,7 +27,7 @@ Thread-safe; create one and share it.
 | `validate(connection)` | list of problems (empty when usable); secrets are not resolved |
 | `test(connection)` | `TestResult`; never raises for configuration or connection problems |
 | `open(connection)` | a session (validates, resolves secrets, connects, detects version and variant) |
-| `run(pipeline_config, listener=None)` | runs a pipeline, returns a `RunReport` |
+| `run(pipeline_config, listener=None, cancellation=None)` | runs a pipeline, returns a `RunReport`; `cancellation.cancel()` from another thread stops it |
 | `capabilities(type)` | `capability` records of a definition: each operation's produced entity, aspect, raw-stream category, incremental modes and limits (spec `docs/capabilities.md`) |
 | `streams` | the raw-stream `StreamCatalog` (`families`, `categories`, `family_of(category)`) |
 | `sink(config)` | a sink from its JSON configuration |
@@ -128,14 +128,20 @@ PipelineConfig(connection, aspects=None, operations=None, scope=None, sinks=None
 PipelineConfig.of(connection, aspects, sinks)
 PipelineConfig.from_file(path)  /  PipelineConfig.from_json(obj_or_text, base_dir=None)
 report = af.run(config, listener=lambda event, data: ...)
+
+cancel = Cancellation()                 # from another thread: cancel.cancel()
+report = af.run(config, None, cancel)   # status CANCELLED once cancelled
 ```
+
+A cancelled run stops between steps and interrupts the statement in flight (`EngineSession.interrupt()`, which any
+thread may call); it reports `CANCELLED`, commits no checkpoint and emits no run-health records.
 
 Defaults: aspects `["metadata"]`, page size 500, batch size 200, parallelism 1, sample rows 10. With
 `parallelism > 1` leaf scopes run on a thread pool with one session per worker thread. Listener events: `started`,
 `container`, `scope.started`, `scope.finished`, `error`, `finished`.
 
 `RunReport`: `run_id`, `pipeline`, `source`, `definition`, `version`, `variant`, `status` (SUCCEEDED, PARTIAL,
-FAILED), `counts`, `warnings`, `errors`, `elapsed_ms`, `load`, `started_at`, `finished_at`, `count(entity)`,
+FAILED, CANCELLED), `counts`, `warnings`, `errors`, `elapsed_ms`, `load`, `started_at`, `finished_at`, `count(entity)`,
 `to_map()` (the JSON shape of `run.json`), and with governance on, `policy` (denied requests, withheld records,
 masked rows) and `audit` (the hash-chain manifest).
 

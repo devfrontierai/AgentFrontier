@@ -5,12 +5,16 @@ DSN to use) and its SQL operations.
 Connections open lazily: one for the configured target, plus one per container value for levels that declare
 ``connect`` (a PostgreSQL connection reaches a single database). Metadata reads run in autocommit mode; the
 definition's ``session.init`` statements run once per connection (a failure is logged and the session goes on).
+
+Statement timeouts: an operation's ``timeoutSeconds``, else the connection option ``statementTimeoutSeconds``, else
+the definition's ``session.timeoutSeconds``. ``interrupt()`` stops the statement in flight from another thread.
 """
 
 from __future__ import annotations
 
 import importlib
 import logging
+import threading
 import time
 from decimal import Decimal
 from typing import Any, Callable
@@ -24,6 +28,9 @@ from .sql_values import column_type, float32_columns, to_json
 from .sqlguard import convert_markers, require_read_only
 
 log = logging.getLogger("agentfrontier.sql")
+
+# How long a MySQL statement may outlive KILL QUERY (or its server-side timeout) before its connection is killed.
+ESCALATE_SECONDS = 5.0
 
 _EXTRAS = {"psycopg": "postgres", "psycopg2": "postgres", "pymysql": "mysql", "oracledb": "oracle",
            "snowflake.connector": "snowflake", "pymssql": "sqlserver"}
@@ -58,6 +65,9 @@ class SqlSession(ProtocolSession):
         self.family = _family(self.module_name)
         self._module: Any = None
         self._connections: dict[tuple, Any] = {}
+        self._running: tuple[Any, Any, tuple] | None = None  # (connection, cursor, key) of the statement in flight
+        self._mysql_timeout: str | None = None  # which MySQL timeout works: execution, statement or kill
+        self._stopped: tuple[tuple, str] | None = None  # (running, why) of a statement whose connection was killed
 
     # ------------------------------------------------------------------------------------------------ driver
 
@@ -95,19 +105,22 @@ class SqlSession(ProtocolSession):
 
     # ------------------------------------------------------------------------------------------------ connections
 
-    def connection(self, scope: Scope | None) -> Any:
+    def _key(self, scope: Scope | None) -> tuple:
+        """The connection a scope needs: the property overrides of its levels that declare ``connect``."""
         overrides: dict[str, Any] = {}
         for lv in self.ctx.hierarchy:
             if lv.connect is not None and scope is not None and scope.has(lv.level):
                 v = scope.get(lv.level)
                 if v != T.as_text(self.ctx.properties.get(lv.connect)):
                     overrides[lv.connect] = v
-        overrides = dict(sorted(overrides.items()))
-        key = tuple(overrides.items())
+        return tuple(sorted(overrides.items()))
+
+    def connection(self, scope: Scope | None) -> Any:
+        key = self._key(scope)
         c = self._connections.get(key)
         if c is not None and not self._is_closed(c):
             return c
-        c = self._connect(overrides)
+        c = self._connect(dict(key))
         self._connections[key] = c
         return c
 
@@ -254,7 +267,10 @@ class SqlSession(ProtocolSession):
 
     # ------------------------------------------------------------------------------------------------ timeouts
 
-    def _apply_timeout(self, c: Any, cur: Any, seconds: int, in_txn: bool) -> Callable[[], None]:
+    def _default_timeout(self) -> int:
+        return J.integer(self.ctx.options, "statementTimeoutSeconds", J.integer(self.session, "timeoutSeconds", 0))
+
+    def _apply_timeout(self, c: Any, cur: Any, seconds: int, in_txn: bool, key: tuple = ()) -> Callable[[], None]:
         """Statement timeout where the driver supports one; returns the function that restores the previous state."""
         if seconds <= 0:
             return lambda: None
@@ -273,8 +289,7 @@ class SqlSession(ProtocolSession):
                 cur.execute("set statement_timeout = " + str(seconds * 1000))
                 return lambda: cur.execute("reset statement_timeout")
             if self.family == "mysql":
-                cur.execute("set session max_execution_time = " + str(seconds * 1000))
-                return lambda: cur.execute("set session max_execution_time = default")
+                return self._mysql_timeout_for(c, cur, seconds, key)
             if self.family == "sqlite":
                 deadline = time.monotonic() + seconds
                 c.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
@@ -282,6 +297,105 @@ class SqlSession(ProtocolSession):
         except Exception as e:  # noqa: BLE001
             log.debug("%s: statement timeout not applied: %s", self.ctx.definition.id, e)
         return lambda: None
+
+    def _mysql_timeout_for(self, c: Any, cur: Any, seconds: int, key: tuple) -> Callable[[], None]:
+        """MySQL 5.7.8 and later: ``max_execution_time``; MariaDB: ``max_statement_time``. Neither exists on MySQL
+        5.6, so there a timer stops the statement at the deadline, as Connector/J's query timeout does. Where the
+        server enforces it, the same timer is a backstop ``ESCALATE_SECONDS`` later. The first way that works is
+        remembered."""
+        running = self._running
+        tries = (("execution", "set session max_execution_time = " + str(seconds * 1000),
+                  "set session max_execution_time = default"),
+                 ("statement", "set session max_statement_time = " + str(seconds),
+                  "set session max_statement_time = default"))
+        reset: str | None = None
+        for mode, stmt, undo in tries:
+            if self._mysql_timeout in (None, mode):
+                try:
+                    cur.execute(stmt)
+                except Exception as e:  # noqa: BLE001 - unknown variable: try the next way
+                    log.debug("%s: %s failed: %s", self.ctx.definition.id, stmt, e)
+                    continue
+                self._mysql_timeout = mode
+                reset = undo
+                break
+        else:
+            self._mysql_timeout = "kill"
+        timer = threading.Timer(seconds if reset is None else seconds + ESCALATE_SECONDS, self._stop_mysql,
+                                (running, "statement timeout (" + str(seconds) + " s)"))
+        timer.daemon = True
+        timer.start()
+
+        def restore() -> None:
+            timer.cancel()
+            if reset is not None:
+                cur.execute(reset)
+        return restore
+
+    # ------------------------------------------------------------------------------------------------ interrupts
+
+    def interrupt(self) -> None:
+        running = self._running
+        if running is None:
+            return
+        c, cur, key = running
+        try:
+            if self.family == "mysql":
+                threading.Thread(target=self._stop_mysql, args=(running, "statement interrupted"), daemon=True,
+                                 name="agentfrontier-interrupt").start()
+            elif self.family == "sqlite":
+                c.interrupt()
+            elif callable(getattr(c, "cancel", None)):  # psycopg, psycopg2, oracledb
+                c.cancel()
+            elif callable(getattr(cur, "cancel", None)):  # pyodbc
+                cur.cancel()
+            else:
+                log.debug("%s: the driver cannot interrupt a statement", self.ctx.definition.id)
+        except Exception as e:  # noqa: BLE001 - best effort
+            log.debug("%s: interrupting the statement failed: %s", self.ctx.definition.id, e)
+
+    def _stop_mysql(self, running: tuple | None, why: str) -> None:
+        """MySQL has no in-protocol cancel: ``KILL QUERY`` on the statement's thread, from a second connection. MySQL
+        5.6 does not look at it while it reads information_schema (Ensembl's 26,000 databases take many minutes), so
+        if the same statement still runs ``ESCALATE_SECONDS`` later the connection is killed: the call running it
+        fails at once and the session reconnects for the next statement (the server finishes that read on its own)."""
+        if running is None or self._running is not running:
+            return
+        c, _, key = running
+        tid = c.thread_id() if callable(getattr(c, "thread_id", None)) else getattr(c, "connection_id", None)
+        if tid is None:
+            return
+        self._kill(key, "kill query " + str(int(tid)))
+        deadline = time.monotonic() + ESCALATE_SECONDS
+        while time.monotonic() < deadline:
+            if self._running is not running:
+                return
+            time.sleep(0.2)
+        if self._running is running:
+            log.info("%s: %s; still running after KILL QUERY, so its connection is closed", self.ctx.definition.id, why)
+            self._stopped = (running, why)
+            self._kill(key, "kill " + str(int(tid)))
+
+    def _error(self, e: Exception, running: tuple | None) -> AgentFrontierError:
+        stopped = self._stopped
+        if stopped is not None and running is not None and stopped[0] is running:
+            self._stopped = None
+            return AgentFrontierError.query(stopped[1] + "; its connection was closed", e)
+        return AgentFrontierError.query(root_message(e), e)
+
+    def _kill(self, key: tuple, stmt: str) -> None:
+        try:
+            k = self._connect(dict(key))
+            try:
+                cur = k.cursor()
+                try:
+                    cur.execute(stmt)
+                finally:
+                    cur.close()
+            finally:
+                k.close()
+        except Exception as e:  # noqa: BLE001 - best effort; the statement may have finished
+            log.debug("%s: %s failed: %s", self.ctx.definition.id, stmt, e)
 
     # ------------------------------------------------------------------------------------------------ operations
 
@@ -291,9 +405,11 @@ class SqlSession(ProtocolSession):
             raise AgentFrontierError.invalid_definition("operation has no sql")
         marker, escape = self._marker()
         r = T.render_sql(sql, vars, self.quote, marker, escape, self.ctx.temp_files)
+        key = self._key(scope)
         c = self.connection(scope)
         start = time.perf_counter_ns()
         rows: list[dict] = []
+        running = None
         try:
             cur = c.cursor()
             try:
@@ -301,8 +417,9 @@ class SqlSession(ProtocolSession):
                     cur.arraysize = J.integer(self.session, "fetchSize", 1000)
                 except Exception:  # noqa: BLE001 - optional
                     pass
-                timeout = J.integer(op, "timeoutSeconds", J.integer(self.session, "timeoutSeconds", 0))
-                restore = self._apply_timeout(c, cur, timeout, False)
+                timeout = J.integer(op, "timeoutSeconds", self._default_timeout())
+                running = self._running = (c, cur, key)
+                restore = self._apply_timeout(c, cur, timeout, False, key)
                 try:
                     cur.execute(r.sql, self._params(r.binds))
                     if cur.description is None:
@@ -316,6 +433,7 @@ class SqlSession(ProtocolSession):
                             row[label] = to_json(rec[i], utc, i in f32)
                         rows.append(row)
                 finally:
+                    self._running = None
                     restore()
             finally:
                 try:
@@ -327,7 +445,7 @@ class SqlSession(ProtocolSession):
             raise
         except Exception as e:  # noqa: BLE001
             self._recover(c)
-            raise AgentFrontierError.query(root_message(e), e) from e
+            raise self._error(e, running) from e
         finally:
             self.ctx.stats.record_statement(len(rows), time.perf_counter_ns() - start)
 
@@ -335,12 +453,14 @@ class SqlSession(ProtocolSession):
 
     def query(self, request: QueryRequest) -> QueryResult:
         sql = require_read_only(request.sql)
+        key = self._key(request.scope)
         c = self.connection(request.scope)
         txn = J.boolean(self.session, "readOnlyTransaction", True)
         start = time.perf_counter_ns()
         rows_read = 0
         auto = self._get_autocommit(c)
         restore: Callable[[], None] = lambda: None  # noqa: E731
+        running = None
         try:
             if txn:
                 self._set_autocommit(c, False)
@@ -351,7 +471,8 @@ class SqlSession(ProtocolSession):
                         cur.arraysize = min(request.max_rows + 1, 1000)
                     except Exception:  # noqa: BLE001
                         pass
-                    restore = self._apply_timeout(c, cur, request.timeout_seconds, txn)
+                    running = self._running = (c, cur, key)
+                    restore = self._apply_timeout(c, cur, request.timeout_seconds, txn, key)
                     cur.execute(convert_markers(sql, self.paramstyle), self._params(request.parameters))
                     desc = cur.description or []
                     fetched = cur.fetchmany(request.max_rows + 1) if desc else []
@@ -367,6 +488,7 @@ class SqlSession(ProtocolSession):
                     rows_read = len(rows)
                     return QueryResult(cols, rows, truncated, (time.perf_counter_ns() - start) // 1_000_000)
                 finally:
+                    self._running = None
                     if txn:
                         c.rollback()
                     try:
@@ -381,7 +503,7 @@ class SqlSession(ProtocolSession):
         except AgentFrontierError:
             raise
         except Exception as e:  # noqa: BLE001
-            raise AgentFrontierError.query(root_message(e), e) from e
+            raise self._error(e, running) from e
         finally:
             self.ctx.stats.record_statement(rows_read, time.perf_counter_ns() - start)
             if txn:

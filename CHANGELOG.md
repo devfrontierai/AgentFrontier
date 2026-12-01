@@ -5,6 +5,17 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased: plan phase 5 slice and phase 6 synth
 
+* **Cancelling a run.** `af.run(config, listener, cancellation)` with a `Cancellation`: `cancel()` from another
+  thread stops the run between steps and interrupts the statement in flight, and the report is `CANCELLED` (no
+  checkpoint commit, no run-health verdict). `EngineSession.interrupt()` does the interrupting: the driver's cancel
+  (psycopg, oracledb, SQLite, pyodbc) or, on MySQL, `KILL QUERY` from a second connection. MySQL 5.6 ignores
+  `KILL QUERY` while it reads information_schema, so a statement still running 5 s later has its connection killed;
+  the session reconnects. Before, nothing stopped a crawl stuck in one query.
+* **Statement timeouts.** The connection option `statementTimeoutSeconds` sets the timeout of operations that set
+  none (before the definition's `session.timeoutSeconds`). On MySQL the timeout now works everywhere:
+  `max_execution_time` (5.7.8 and later), `max_statement_time` (MariaDB), else a timer as on MySQL 5.6, with the
+  same 5 s escalation. Before, MySQL 5.6 and MariaDB had no timeout at all.
+
 * **Fix (governance):** superuser status now holds only on the source that reported it. Before, a superuser of one
   source passed the native-grant check on every source, and a later principal record of the same name from another
   source replaced the first one's superuser flag.
