@@ -42,6 +42,7 @@ Each source is one JSON definition. There is no per-source code.
 | `weaviate` | http | Collections, their properties, samples | Fixture |
 | `slack` | http | Channels (metadata only) | Fixture |
 | `mcp` | http | An MCP server's tools over Streamable HTTP (handshake, event streams), their input schema properties | Fixture |
+| `neo4j` | http | Node labels and relationship types with their properties, through the Query API v2 | Live on 2026.09 Enterprise; fixture recorded there |
 | `local_files` | files | Folders, files, inferred fields, samples | Fixture |
 | `s3` | files | Buckets and prefixes, objects, inferred fields, tags, grants | Fixture (with STS AssumeRole) |
 | `adls` | files | ADLS Gen2 file systems and directories, files, inferred fields, ACL grants | Fixture (with an Entra ID token) |

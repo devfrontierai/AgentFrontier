@@ -1,0 +1,105 @@
+{
+  "data": {
+    "fields": [
+      "r"
+    ],
+    "values": [
+      [
+        {
+          "name": "columns",
+          "types": [
+            "LIST<STRING>"
+          ],
+          "dataset": "FOREIGN_KEY",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "lastSeenRun",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "FOREIGN_KEY",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "name",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "FOREIGN_KEY",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "refColumns",
+          "types": [
+            "LIST<STRING>"
+          ],
+          "dataset": "FOREIGN_KEY",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "columns",
+          "types": [
+            "LIST<STRING>"
+          ],
+          "dataset": "REFERENCES",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "constraint",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "REFERENCES",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "lastSeenRun",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "REFERENCES",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "name",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "REFERENCES",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "refColumns",
+          "types": [
+            "LIST<STRING>"
+          ],
+          "dataset": "REFERENCES",
+          "mandatory": false
+        }
+      ]
+    ]
+  },
+  "queryType": "r",
+  "resultAvailableAfter": 13,
+  "resultConsumedAfter": 108,
+  "bookmarks": [
+    "FB:kcwQI7s7CgSHRUiPYwx9xoWJlMkEzJA="
+  ]
+}

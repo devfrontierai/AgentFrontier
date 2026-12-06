@@ -1,0 +1,30 @@
+{
+  "data": {
+    "fields": [
+      "r"
+    ],
+    "values": [
+      [
+        {
+          "name": "Column"
+        }
+      ],
+      [
+        {
+          "name": "DataSource"
+        }
+      ],
+      [
+        {
+          "name": "Table"
+        }
+      ]
+    ]
+  },
+  "queryType": "r",
+  "resultAvailableAfter": 15,
+  "resultConsumedAfter": 25,
+  "bookmarks": [
+    "FB:kcwQI7s7CgSHRUiPYwx9xoWJlMkEzJA="
+  ]
+}

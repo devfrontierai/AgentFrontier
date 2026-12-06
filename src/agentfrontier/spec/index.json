@@ -14,6 +14,7 @@
     "http/entra_id.json",
     "http/google_directory.json",
     "http/mcp.json",
+    "http/neo4j.json",
     "http/okta.json",
     "http/openapi.json",
     "http/openmetadata.json",

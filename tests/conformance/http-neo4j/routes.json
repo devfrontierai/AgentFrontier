@@ -1,0 +1,58 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Basic bmVvNGo6Y29uZm9ybWFuY2UtcGFzc3dvcmQ="
+    }
+  },
+  "routes": [
+    {
+      "path": "/",
+      "require": {},
+      "body": "responses/discovery.json"
+    },
+    {
+      "method": "POST",
+      "path": "/db/neo4j/query/v2",
+      "json": {
+        "statement": {
+          "pattern": "CALL db\\.labels\\(\\) .*"
+        }
+      },
+      "status": 202,
+      "body": "responses/labels.json"
+    },
+    {
+      "method": "POST",
+      "path": "/db/neo4j/query/v2",
+      "json": {
+        "statement": {
+          "pattern": "CALL db\\.relationshipTypes\\(\\) .*"
+        }
+      },
+      "status": 202,
+      "body": "responses/relationship-types.json"
+    },
+    {
+      "method": "POST",
+      "path": "/db/neo4j/query/v2",
+      "json": {
+        "statement": {
+          "pattern": "CALL db\\.schema\\.nodeTypeProperties\\(\\) .*"
+        }
+      },
+      "status": 202,
+      "body": "responses/node-properties.json"
+    },
+    {
+      "method": "POST",
+      "path": "/db/neo4j/query/v2",
+      "json": {
+        "statement": {
+          "pattern": "CALL db\\.schema\\.relTypeProperties\\(\\) .*"
+        }
+      },
+      "status": 202,
+      "body": "responses/relationship-properties.json"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "description": "HTTP engine on Neo4j's Query API v2 with basic auth, replaying responses recorded from a live Neo4j 2026.09 Enterprise (trimmed to three labels, four relationship types and five properties per label): Cypher statements in JSON POST bodies told apart by their text, 202 answers whose rows are arrays (each a map shaped in Cypher), node labels and relationship types as datasets, their properties as fields from one schema procedure call each, the version from the discovery document.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-neo4j",
+    "name": "Conformance neo4j",
+    "type": "neo4j",
+    "properties": {
+      "baseUrl": "{{baseUrl}}",
+      "database": "neo4j"
+    },
+    "auth": {
+      "method": "username_password",
+      "username": "neo4j",
+      "password": "conformance-password"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}
