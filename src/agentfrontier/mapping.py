@@ -262,7 +262,8 @@ def _as_record(o: Any) -> dict:
 
 
 def extract(spec: Any, body: Any) -> list[dict]:
-    """Record objects from a parsed JSON body."""
+    """Record objects from a parsed JSON body. A records object may nest: ``each`` (a records spec) is applied to
+    every record found, and ``parent`` copies fields of the outer record into each nested one."""
     out: list[dict] = []
     if spec is None:
         if isinstance(body, list):
@@ -295,7 +296,22 @@ def extract(spec: Any, body: Any) -> list[dict]:
             out.extend(_as_record(x) for x in node)
         else:
             out.append(_as_record(node))
-    return out
+    each = spec.get("each")
+    if each is None:
+        return out
+    # nested records: every record of this level is replaced by the records `each` finds in it, which get the
+    # `parent` fields of this level's record
+    parent = spec.get("parent") if isinstance(spec.get("parent"), dict) else {}
+    nested: list[dict] = []
+    for r in out:
+        for x in extract(each, r):
+            for field, ref in parent.items():
+                ref = J.as_text(ref)
+                v = json_path_first(r, ref) if ref.startswith("$") else r.get(ref)
+                if v is not None:
+                    x[field] = J.deep_copy(v)
+            nested.append(x)
+    return nested
 
 
 def _walk_tree(level: dict, children_key: str, sep: str, prefix: str | None, depth: int, out: list,

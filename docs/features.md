@@ -35,6 +35,13 @@ Each source is one JSON definition. There is no per-source code.
 | `entra_id` | http | Users, groups, members, service principals, directory roles and role assignments, app role assignments, delegated permission grants | Fixture |
 | `google_directory` | http | Users, groups, members, org units, roles, role assignments | Fixture |
 | `okta` | http | Users, groups, members, apps, app user and group assignments | Fixture |
+| `openmetadata` | http | Databases, schemas, tables and views, columns from an OpenMetadata catalog | Fixture |
+| `openapi` | http | An OpenAPI 3 JSON document: operations as endpoints with their parameters, schemas with their properties | Fixture |
+| `confluent_schema_registry` | http | Schema Registry subjects, the fields of their latest Avro schemas | Fixture |
+| `prometheus` | http | Metrics with type, help and unit, the label names of their series | Fixture |
+| `weaviate` | http | Collections, their properties, samples | Fixture |
+| `slack` | http | Channels (metadata only) | Fixture |
+| `mcp` | http | An MCP server's tools over Streamable HTTP (handshake, event streams), their input schema properties | Fixture |
 | `local_files` | files | Folders, files, inferred fields, samples | Fixture |
 | `s3` | files | Buckets and prefixes, objects, inferred fields, tags, grants | Fixture (with STS AssumeRole) |
 | `adls` | files | ADLS Gen2 file systems and directories, files, inferred fields, ACL grants | Fixture (with an Entra ID token) |
@@ -52,6 +59,11 @@ Definitions do the following:
   failure as `fail`, `warn` or `skip`.
 * **Run `forEach` operations:** an operation runs once per record of another operation, for example the members of
   each group.
+* **Read nested records** (`each`, `parent`): one response gives every collection's properties or every tool's input
+  fields, each named by its parent.
+* **Speak to session and JSON-RPC APIs:** a `handshake` runs once per session and captures a header or body value
+  for later requests (MCP's session id), `errorPath` turns an error answered with HTTP 200 into a failure (Slack,
+  JSON-RPC), and an event-stream response is read as its last event.
 * **Filter** with include/exclude options per level and per dataset, using `*` and `?` wildcards.
 * **Inherit** from another definition with `extends`. A custom definition directory overrides a built-in one.
 

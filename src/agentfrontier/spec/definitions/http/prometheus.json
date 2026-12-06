@@ -1,0 +1,154 @@
+{
+  "specVersion": "1",
+  "id": "prometheus",
+  "name": "Prometheus",
+  "protocol": "http",
+  "category": "observability",
+  "status": "experimental",
+  "description": "Metrics of a Prometheus server through its HTTP API, metadata only: every metric with metadata (/api/v1/metadata) is a dataset of type metric, with its type (counter, gauge, histogram, summary), help text and unit, and the label names of its series (/api/v1/labels, one request per metric) are fields. Sample values are not read. Histograms and summaries have no series under their base name, so they get no label fields. Exercised against recorded responses; not yet run against a live server.",
+  "properties": [
+    {
+      "key": "baseUrl",
+      "label": "Prometheus URL",
+      "type": "string",
+      "required": true,
+      "default": "http://localhost:9090"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "options": [
+    {
+      "key": "labels",
+      "label": "Read label names",
+      "type": "boolean",
+      "default": "true",
+      "help": "One request per metric: the label names of its series, as fields."
+    }
+  ],
+  "auth": [
+    "none",
+    "username_password",
+    "token"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{baseUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 500
+      },
+      "auth": {
+        "none": {},
+        "username_password": {
+          "basic": {
+            "username": "{{auth.username}}",
+            "password": "{{auth.password}}"
+          }
+        },
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        }
+      }
+    }
+  },
+  "version": {
+    "request": {
+      "path": "/api/v1/status/buildinfo"
+    },
+    "fields": {
+      "version": "$.data.version"
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "path": "/api/v1/status/buildinfo"
+      },
+      "fields": {
+        "version": "$.data.version",
+        "revision": "$.data.revision"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": "/api/v1/status/buildinfo"
+      },
+      "fields": {
+        "product": {
+          "value": "Prometheus"
+        },
+        "version": "$.data.version",
+        "revision": "$.data.revision",
+        "goVersion": "$.data.goVersion"
+      },
+      "extras": "drop"
+    },
+    "datasets": {
+      "entity": "dataset",
+      "request": {
+        "path": "/api/v1/metadata"
+      },
+      "records": {
+        "path": "$.data",
+        "entries": true
+      },
+      "fields": {
+        "name": "key",
+        "comment": "$.value[0].help",
+        "metricType": "$.value[0].type",
+        "unit": "$.value[0].unit"
+      },
+      "set": {
+        "type": "metric"
+      },
+      "extras": "drop"
+    },
+    "fields": {
+      "entity": "field",
+      "scope": "dataset",
+      "enabledBy": "labels",
+      "request": {
+        "path": "/api/v1/labels",
+        "query": {
+          "match[]": "{{dataset}}"
+        }
+      },
+      "records": "$.data[*]",
+      "fields": {
+        "name": "value"
+      },
+      "set": {
+        "dataType": "label"
+      },
+      "extras": "drop",
+      "filter": {
+        "name": {
+          "exclude": [
+            "__name__"
+          ]
+        }
+      }
+    }
+  }
+}

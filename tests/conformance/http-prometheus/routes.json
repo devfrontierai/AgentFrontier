@@ -1,0 +1,33 @@
+{
+  "routes": [
+    {
+      "path": "/api/v1/status/buildinfo",
+      "body": "responses/buildinfo.json"
+    },
+    {
+      "path": "/api/v1/metadata",
+      "body": "responses/metadata.json"
+    },
+    {
+      "path": "/api/v1/labels",
+      "query": {
+        "match[]": "http_requests_total"
+      },
+      "body": "responses/labels-http_requests_total.json"
+    },
+    {
+      "path": "/api/v1/labels",
+      "query": {
+        "match[]": "process_cpu_seconds_total"
+      },
+      "body": "responses/labels-process_cpu_seconds_total.json"
+    },
+    {
+      "path": "/api/v1/labels",
+      "query": {
+        "match[]": "http_request_duration_seconds"
+      },
+      "body": "responses/labels-empty.json"
+    }
+  ]
+}

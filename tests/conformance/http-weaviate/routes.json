@@ -1,0 +1,25 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Bearer wv-test-key"
+    }
+  },
+  "routes": [
+    {
+      "path": "/v1/meta",
+      "body": "responses/meta.json"
+    },
+    {
+      "path": "/v1/schema",
+      "body": "responses/schema.json"
+    },
+    {
+      "path": "/v1/objects",
+      "query": {
+        "class": "Article",
+        "limit": "2"
+      },
+      "body": "responses/objects-article.json"
+    }
+  ]
+}

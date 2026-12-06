@@ -1,0 +1,248 @@
+{
+  "specVersion": "1",
+  "id": "openapi",
+  "name": "OpenAPI (REST API)",
+  "protocol": "http",
+  "category": "rest_api",
+  "status": "experimental",
+  "description": "A REST API described by an OpenAPI 3.0 or 3.1 document in JSON, read from its URL; the API itself is not called. Every operation (method and path) is a dataset of type endpoint with its parameters as fields, and every schema under components.schemas is a dataset of type schema with its properties as fields. A property that is a $ref is typed by the referenced schema's name and a $ref parameter is named by the referenced parameter's key; nested object properties and request and response bodies are not expanded, and parameters declared on the path item rather than the operation are not read. YAML documents and Swagger 2.0 are not read. The document is downloaded once per operation of this definition (five times per crawl). Exercised against recorded responses; not yet run against a live API.",
+  "properties": [
+    {
+      "key": "documentUrl",
+      "label": "OpenAPI document URL",
+      "type": "string",
+      "required": true,
+      "help": "The JSON document, for example https://api.example.com/openapi.json"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "auth": [
+    "none",
+    "token",
+    "api_key",
+    "username_password"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{documentUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 500
+      },
+      "auth": {
+        "none": {},
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        },
+        "api_key": {
+          "headers": {
+            "{{auth.headerName|default:X-API-Key}}": "{{auth.apiKey}}"
+          }
+        },
+        "username_password": {
+          "basic": {
+            "username": "{{auth.username}}",
+            "password": "{{auth.password}}"
+          }
+        }
+      }
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "path": ""
+      },
+      "fields": {
+        "openapi": "openapi",
+        "title": "$.info.title",
+        "apiVersion": "$.info.version"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": ""
+      },
+      "fields": {
+        "product": "$.info.title",
+        "version": "$.info.version",
+        "comment": "$.info.description",
+        "openapi": "openapi",
+        "server": "$.servers[0].url"
+      },
+      "extras": "drop"
+    },
+    "endpoints": {
+      "entity": "dataset",
+      "request": {
+        "path": ""
+      },
+      "records": {
+        "path": "$.paths",
+        "entries": true,
+        "each": {
+          "path": "$",
+          "entries": true
+        },
+        "parent": {
+          "apiPath": "key"
+        }
+      },
+      "fields": {
+        "name": {
+          "template": "{{key|upper}} {{apiPath}}"
+        },
+        "method": {
+          "template": "{{key|upper}}"
+        },
+        "path": "apiPath",
+        "comment": "summary",
+        "description": "description",
+        "operationId": "operationId",
+        "tags": "tags",
+        "deprecated": "deprecated"
+      },
+      "set": {
+        "type": "endpoint"
+      },
+      "extras": "drop",
+      "filter": {
+        "method": {
+          "include": [
+            "GET",
+            "PUT",
+            "POST",
+            "DELETE",
+            "OPTIONS",
+            "HEAD",
+            "PATCH",
+            "TRACE"
+          ]
+        }
+      }
+    },
+    "schemas": {
+      "entity": "dataset",
+      "request": {
+        "path": ""
+      },
+      "records": {
+        "path": "$.components.schemas",
+        "entries": true
+      },
+      "fields": {
+        "name": "key",
+        "comment": "description",
+        "schemaType": "type",
+        "title": "title"
+      },
+      "set": {
+        "type": "schema"
+      },
+      "extras": "drop"
+    },
+    "parameters": {
+      "entity": "field",
+      "request": {
+        "path": ""
+      },
+      "records": {
+        "path": "$.paths",
+        "entries": true,
+        "each": {
+          "path": "$",
+          "entries": true,
+          "each": "$.parameters[*]",
+          "parent": {
+            "method": "key"
+          }
+        },
+        "parent": {
+          "apiPath": "key"
+        }
+      },
+      "fields": {
+        "dataset": {
+          "template": "{{method|upper}} {{apiPath}}"
+        },
+        "name": {
+          "template": "{{name|default:{{$ref|removePrefix:#/components/parameters/}}}}"
+        },
+        "dataType": "$.schema.type",
+        "nullable": {
+          "from": "required",
+          "values": {
+            "true": false
+          },
+          "else": true,
+          "default": true
+        },
+        "comment": "description",
+        "in": "in",
+        "format": "$.schema.format",
+        "deprecated": "deprecated"
+      },
+      "set": {
+        "kind": "parameter"
+      },
+      "extras": "drop"
+    },
+    "properties": {
+      "entity": "field",
+      "request": {
+        "path": ""
+      },
+      "records": {
+        "path": "$.components.schemas",
+        "entries": true,
+        "each": {
+          "path": "$.properties",
+          "entries": true
+        },
+        "parent": {
+          "schema": "key"
+        }
+      },
+      "fields": {
+        "dataset": "schema",
+        "name": "key",
+        "dataType": {
+          "template": "{{type|default:{{$ref|removePrefix:#/components/schemas/}}}}"
+        },
+        "nullable": "nullable",
+        "comment": "description",
+        "format": "format",
+        "maxLength": "maxLength",
+        "enum": "enum",
+        "items": "$.items.type",
+        "itemsRef": "$.items['$ref']",
+        "readOnly": "readOnly"
+      },
+      "set": {
+        "kind": "property"
+      },
+      "extras": "drop"
+    }
+  }
+}

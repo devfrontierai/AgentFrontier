@@ -5,6 +5,10 @@ Every request is built from three layers, later ones winning: the definition's `
 headers, query), the block for the connection's auth method (headers, query, ``basic``), and the operation's
 ``request`` (method, path, query, headers, body or form). Values are templates; a header or query value that renders
 to nothing is left out.
+
+``handshake`` steps run once, before the session's first request; what they ``capture`` (a response header or a
+JSONPath into the body) is ``{{handshake.<name>}}`` in every later request. A ``text/event-stream`` response is read
+as the data of its last event. With ``errorPath``, a successful response with a value at that JSONPath fails.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import urllib.request
 from typing import Any, Callable
 
 from .. import json_util as J
+from .. import mapping as M
 from .. import template as T
 from ..auth import aws_credentials
 from ..errors import AUTH_FAILED, INVALID_CONFIG, QUERY_FAILED, AgentFrontierError, root_message
@@ -77,12 +82,42 @@ class HttpSession(ProtocolSession):
         rps = J.as_double(J.get(J.get(self.http, "rateLimit"), "requestsPerSecond"), 0.0)
         self.min_interval_ns = int(1_000_000_000 / rps) if rps > 0 else 0
         self.last_request = 0
+        self.error_path = J.text(self.http, "errorPath")
+        steps = self.http.get("handshake")
+        self.handshake_steps: list = steps if isinstance(steps, list) else []
+        self.handshake: dict | None = None
 
     # ------------------------------------------------------------------------------------------------ requests
 
     def execute(self, op: dict, op_vars: T.Vars, scope: Scope) -> RawResult:
+        if self.handshake_steps and self.handshake is None:
+            self.handshake = self._run_handshake()
         req = op.get("request") if isinstance(op.get("request"), dict) else {}
-        vars = op_vars.then(self.ctx.connect_vars({}))
+        return self._request(req, op_vars, {} if self.handshake is None else {"handshake": self.handshake})
+
+    def _run_handshake(self) -> dict:
+        """Runs the ``handshake`` steps in order; each sees what the earlier ones captured."""
+        captured: dict = {}
+        for step in self.handshake_steps:
+            req = step.get("request") if isinstance(step, dict) and isinstance(step.get("request"), dict) else {}
+            try:
+                raw = self._request(req, T.Vars.empty(), {"handshake": captured})
+            except AgentFrontierError as e:
+                raise AgentFrontierError(e.code, "handshake: " + e.message, e) from e
+            capture = step.get("capture") if isinstance(step, dict) else None
+            for name, spec in (capture.items() if isinstance(capture, dict) else []):
+                v = None
+                if isinstance(spec, str) and spec.startswith("$"):
+                    v = M.json_path_first(raw.body, spec)
+                elif isinstance(spec, dict) and J.text(spec, "header") is not None:
+                    values = raw.headers.get(J.text(spec, "header").lower()) or []
+                    v = values[0] if values else None
+                if v is not None:
+                    captured[name] = v
+        return captured
+
+    def _request(self, req: dict, op_vars: T.Vars, extra: dict) -> RawResult:
+        vars = op_vars.then(self.ctx.connect_vars(extra))
         tf = self.ctx.temp_files
         base = T.render_text(J.text(self.http, "baseUrl"), vars, T.STRICT, tf)
         if base is None:
@@ -133,7 +168,13 @@ class HttpSession(ProtocolSession):
 
             def signer(m: str, u: str, h: dict[str, str], b: bytes | None) -> dict[str, str]:
                 return sign(m, u, h, b, creds, region, service)
-        return self._send(method, url, {k: v for k, v in headers.values()}, body, signer)
+        result = self._send(method, url, {k: v for k, v in headers.values()}, body, signer)
+        if self.error_path is not None and isinstance(result.body, (dict, list)):
+            err = M.json_path_first(result.body, self.error_path)
+            if err is not None and err is not False:
+                path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+                raise AgentFrontierError(QUERY_FAILED, method + " " + path + " returned an error: " + _error_text(err))
+        return result
 
     def _add_all(self, target: dict[str, str], block: Any, vars: T.Vars) -> None:
         if not isinstance(block, dict):
@@ -265,10 +306,45 @@ def _decode(raw: bytes, headers: Any) -> str:
         return raw.decode("utf-8", errors="replace")
 
 
+def _error_text(err: Any) -> str:
+    """The text of an ``errorPath`` value: a string as it is, an object's ``message``, else its JSON."""
+    if isinstance(err, str):
+        return err
+    if isinstance(err, dict) and isinstance(err.get("message"), str):
+        return err["message"]
+    return J.write(err)
+
+
+def _sse_data(body: str) -> str | None:
+    """The data of the last event of a ``text/event-stream`` body (its ``data:`` lines joined by newlines)."""
+    last = None
+    data: list[str] | None = None
+    for line in re.split(r"\r\n|\r|\n", body):
+        if line == "":
+            if data is not None:
+                last = "\n".join(data)
+                data = None
+            continue
+        if line.startswith(":"):
+            continue
+        colon = line.find(":")
+        name = line if colon < 0 else line[:colon]
+        value = "" if colon < 0 else line[colon + 1:]
+        if value.startswith(" "):
+            value = value[1:]
+        if name == "data":
+            data = [value] if data is None else data + [value]
+    if data is not None:
+        last = "\n".join(data)
+    return last
+
+
 def _parse(body: str, headers: dict[str, list[str]]) -> Any:
     if not body or J.is_blank(body):
         return None
     ctype = (headers.get("content-type") or [""])[0].lower()
+    if "text/event-stream" in ctype:
+        return _parse(_sse_data(body) or "", {})
     trimmed = J.strip_leading(body)
     if "json" in ctype or trimmed.startswith("{") or trimmed.startswith("["):
         try:

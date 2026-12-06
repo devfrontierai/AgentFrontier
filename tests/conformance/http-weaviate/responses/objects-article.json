@@ -1,0 +1,30 @@
+{
+  "objects": [
+    {
+      "class": "Article",
+      "id": "1e1f7a2e-5c1a-4b0e-9b5a-0d9c4c2b7c11",
+      "creationTimeUnix": 1717000000000,
+      "properties": {
+        "title": "Rates hold steady",
+        "wordCount": 420,
+        "tags": [
+          "economy",
+          "rates"
+        ]
+      }
+    },
+    {
+      "class": "Article",
+      "id": "9a0f2d61-77a4-4b8a-8f0e-3c3e2f9f6a42",
+      "creationTimeUnix": 1717000500000,
+      "properties": {
+        "title": "New bridge opens",
+        "wordCount": 310,
+        "tags": [
+          "city"
+        ]
+      }
+    }
+  ],
+  "totalResults": 2
+}

@@ -1,0 +1,39 @@
+{
+  "type": "record",
+  "name": "Order",
+  "namespace": "com.example.shop",
+  "doc": "An order placed in the shop.",
+  "fields": [
+    {
+      "name": "order_id",
+      "type": "string",
+      "doc": "Order number"
+    },
+    {
+      "name": "customer_id",
+      "type": "long"
+    },
+    {
+      "name": "amount",
+      "type": "double",
+      "default": 0.0
+    },
+    {
+      "name": "coupon",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null,
+      "doc": "Coupon code, if any"
+    },
+    {
+      "name": "channel",
+      "type": "string",
+      "default": "web",
+      "aliases": [
+        "source"
+      ]
+    }
+  ]
+}

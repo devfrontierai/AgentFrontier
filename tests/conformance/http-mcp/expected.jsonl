@@ -1,0 +1,9 @@
+{"comment":"Most results to return","dataType":"integer","dataset":"search_issues","defaultValue":"20","entity":"field","name":"limit","properties":{"kind":"input"},"source":"conf-mcp"}
+{"comment":"Opens a new issue.","entity":"dataset","name":"create_issue","properties":{"destructiveHint":false,"idempotentHint":false,"readOnlyHint":false},"source":"conf-mcp","type":"tool"}
+{"comment":"Returns the server's clock.","entity":"dataset","name":"server_time","source":"conf-mcp","type":"tool"}
+{"comment":"Searches issues by text and state.","entity":"dataset","name":"search_issues","properties":{"openWorldHint":true,"readOnlyHint":true,"title":"Search issues"},"source":"conf-mcp","type":"tool"}
+{"comment":"Text to look for","dataType":"string","dataset":"search_issues","entity":"field","name":"query","properties":{"kind":"input"},"source":"conf-mcp"}
+{"dataType":"array","dataset":"create_issue","entity":"field","name":"labels","properties":{"kind":"input"},"source":"conf-mcp"}
+{"dataType":"string","dataset":"create_issue","entity":"field","name":"title","properties":{"kind":"input"},"source":"conf-mcp"}
+{"dataType":"string","dataset":"search_issues","defaultValue":"open","entity":"field","name":"state","properties":{"enum":["open","closed"],"kind":"input"},"source":"conf-mcp"}
+{"definition":"mcp","entity":"source","name":"Conformance mcp","product":"MCP server","source":"conf-mcp"}

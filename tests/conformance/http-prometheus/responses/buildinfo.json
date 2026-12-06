@@ -1,0 +1,11 @@
+{
+  "status": "success",
+  "data": {
+    "version": "2.53.1",
+    "revision": "14cfec3f6048b735e08c1e9c64c8d4211d32bab4",
+    "branch": "HEAD",
+    "buildUser": "root@buildhost",
+    "buildDate": "20240710-10:11:48",
+    "goVersion": "go1.22.5"
+  }
+}

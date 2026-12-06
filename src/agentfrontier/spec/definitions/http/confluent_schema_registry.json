@@ -1,0 +1,118 @@
+{
+  "specVersion": "1",
+  "id": "confluent_schema_registry",
+  "name": "Confluent Schema Registry",
+  "protocol": "http",
+  "category": "streaming",
+  "status": "experimental",
+  "description": "The event schemas of a Kafka platform, read from Confluent Schema Registry's REST API (self-managed or Confluent Cloud; Karapace and Redpanda serve the same API). Every subject (usually a topic name with -key or -value) is a dataset of type schema; the fields of its latest Avro version are fields. Union types read as their members joined by commas (null,string); complex Avro types (records, arrays, maps, logical types) are not unpacked, and JSON Schema and Protobuf subjects get no fields. One request per subject. Exercised against recorded responses; not yet run against a live registry.",
+  "properties": [
+    {
+      "key": "baseUrl",
+      "label": "Schema Registry URL",
+      "type": "string",
+      "required": true,
+      "default": "http://localhost:8081"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "auth": [
+    "none",
+    "username_password",
+    "token"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{baseUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/vnd.schemaregistry.v1+json, application/json"
+      },
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 500
+      },
+      "auth": {
+        "none": {},
+        "username_password": {
+          "basic": {
+            "username": "{{auth.username}}",
+            "password": "{{auth.password}}"
+          }
+        },
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        }
+      }
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "path": "/config"
+      },
+      "fields": {
+        "compatibility": "compatibilityLevel"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": "/config"
+      },
+      "fields": {
+        "product": {
+          "value": "Confluent Schema Registry"
+        },
+        "compatibility": "compatibilityLevel"
+      },
+      "extras": "drop"
+    },
+    "datasets": {
+      "entity": "dataset",
+      "request": {
+        "path": "/subjects"
+      },
+      "records": "$[*]",
+      "fields": {
+        "name": "value"
+      },
+      "set": {
+        "type": "schema"
+      },
+      "extras": "drop"
+    },
+    "fields": {
+      "entity": "field",
+      "scope": "dataset",
+      "request": {
+        "path": "/subjects/{{dataset|url}}/versions/latest/schema"
+      },
+      "records": "$.fields[*]",
+      "fields": {
+        "name": "name",
+        "dataType": "type",
+        "comment": "doc",
+        "defaultValue": "default",
+        "aliases": "aliases"
+      },
+      "extras": "drop"
+    }
+  }
+}

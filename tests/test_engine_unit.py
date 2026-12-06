@@ -165,6 +165,14 @@ def test_json_path_and_tree_records():
                                 body)
     assert [r["name"] for r in recs] == ["a", "b", "b.c"]
     assert recs[2]["parent"] == "b"
+    nested = json.loads('{"tools": [{"name": "t1", "schema": {"properties": {"x": {"type": "string"}, "y": 3}}}, '
+                        '{"name": "t2", "schema": {}}, {"name": "t3", "schema": {"properties": {"z": {}}}}]}')
+    recs = RecordMapper.extract(json.loads('{"path": "$.tools[*]", "each": {"path": "$.schema.properties", '
+                                           '"entries": true}, "parent": {"tool": "name", "first": "$.name", '
+                                           '"none": "missing"}}'), nested)
+    assert recs == [{"type": "string", "key": "x", "tool": "t1", "first": "t1"},
+                    {"value": 3, "key": "y", "tool": "t1", "first": "t1"},
+                    {"key": "z", "tool": "t3", "first": "t3"}]
 
 
 def test_secrets_resolve_from_env_and_leave_unknown_schemes():

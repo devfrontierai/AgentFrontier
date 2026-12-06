@@ -1,0 +1,210 @@
+{
+  "specVersion": "1",
+  "id": "mcp",
+  "name": "MCP server",
+  "protocol": "http",
+  "category": "mcp",
+  "status": "experimental",
+  "description": "A Model Context Protocol server over Streamable HTTP. The session opens with initialize and notifications/initialized (protocol version 2025-06-18; the session id and negotiated version the server returns are sent on every later request), then tools/list is read with cursor paging: every tool is a dataset of type tool, with its title, description and annotation hints, and the properties of its input schema are fields. Responses may be JSON or an event stream. No tool is called; resources and prompts are not read yet, and the server's name and version from initialize are not recorded. Exercised against recorded responses; not yet run against a live server.",
+  "properties": [
+    {
+      "key": "url",
+      "label": "MCP endpoint URL",
+      "type": "string",
+      "required": true,
+      "help": "The server's Streamable HTTP endpoint, often ending in /mcp"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "auth": [
+    "none",
+    "token",
+    "api_key"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{url}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json, text/event-stream",
+        "Mcp-Session-Id": "{{handshake.sessionId}}",
+        "MCP-Protocol-Version": "{{handshake.protocolVersion}}"
+      },
+      "errorPath": "$.error",
+      "handshake": [
+        {
+          "request": {
+            "method": "POST",
+            "body": {
+              "jsonrpc": "2.0",
+              "id": 0,
+              "method": "initialize",
+              "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {
+                  "name": "agentfrontier",
+                  "version": "1"
+                }
+              }
+            }
+          },
+          "capture": {
+            "sessionId": {
+              "header": "Mcp-Session-Id"
+            },
+            "protocolVersion": "$.result.protocolVersion"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "body": {
+              "jsonrpc": "2.0",
+              "method": "notifications/initialized"
+            }
+          }
+        }
+      ],
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 500
+      },
+      "auth": {
+        "none": {},
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        },
+        "api_key": {
+          "headers": {
+            "{{auth.headerName|default:X-API-Key}}": "{{auth.apiKey}}"
+          }
+        }
+      }
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "method": "POST",
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "ping"
+        }
+      },
+      "fields": {
+        "ping": {
+          "value": "ok"
+        }
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "method": "POST",
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "ping"
+        }
+      },
+      "fields": {
+        "product": {
+          "value": "MCP server"
+        }
+      },
+      "extras": "drop"
+    },
+    "tools": {
+      "entity": "dataset",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.result.nextCursor",
+        "size": 1000
+      },
+      "request": {
+        "method": "POST",
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/list",
+          "params": {
+            "cursor": "{{cursor}}"
+          }
+        }
+      },
+      "records": "$.result.tools[*]",
+      "fields": {
+        "name": "name",
+        "comment": "description",
+        "title": "title",
+        "readOnlyHint": "$.annotations.readOnlyHint",
+        "destructiveHint": "$.annotations.destructiveHint",
+        "idempotentHint": "$.annotations.idempotentHint",
+        "openWorldHint": "$.annotations.openWorldHint"
+      },
+      "set": {
+        "type": "tool"
+      },
+      "extras": "drop"
+    },
+    "toolInputs": {
+      "entity": "field",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.result.nextCursor",
+        "size": 1000
+      },
+      "request": {
+        "method": "POST",
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/list",
+          "params": {
+            "cursor": "{{cursor}}"
+          }
+        }
+      },
+      "records": {
+        "path": "$.result.tools[*]",
+        "each": {
+          "path": "$.inputSchema.properties",
+          "entries": true
+        },
+        "parent": {
+          "dataset": "name"
+        }
+      },
+      "fields": {
+        "name": "key",
+        "dataType": "type",
+        "comment": "description",
+        "defaultValue": "default",
+        "format": "format",
+        "enum": "enum"
+      },
+      "set": {
+        "kind": "input"
+      },
+      "extras": "drop"
+    }
+  }
+}

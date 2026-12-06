@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -301,3 +302,64 @@ def test_for_each_runs_once_per_parent_record(tmp_path):
             with pytest.raises(AgentFrontierError) as e:
                 s.run(op, Scope.root())
             assert e.value.code == "INVALID_DEFINITION", op
+
+
+def _http_features_sdk(tmp_path):
+    """A definition using a handshake, errorPath and an event-stream response, and its fixture routes."""
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).parent))
+    from fixture_server import FixtureServer
+    defs = tmp_path / "defs"
+    defs.mkdir()
+    (defs / "features.json").write_text(json.dumps({
+        "specVersion": "1", "id": "features", "protocol": "http", "auth": ["none"],
+        "properties": [{"key": "baseUrl", "type": "string"}],
+        "connection": {"http": {
+            "baseUrl": "{{baseUrl}}", "errorPath": "$.error",
+            "headers": {"X-Session": "{{handshake.session}}", "X-Token": "{{handshake.token}}"},
+            "handshake": [{"request": {"method": "POST", "path": "/hello", "body": {"hi": 1}},
+                           "capture": {"session": {"header": "X-Session"}, "token": "$.token"}}],
+            "auth": {"none": {}}}},
+        "operations": {
+            "ok": {"entity": "record", "request": {"path": "/ok"}, "records": "$.items[*]"},
+            "fail": {"entity": "record", "request": {"path": "/fail"}},
+            "rpcFail": {"entity": "record", "request": {"path": "/rpc-fail"}},
+            "stream": {"entity": "record", "request": {"path": "/stream"}, "records": "$.result.items[*]"}}}),
+        encoding="utf-8")
+    (tmp_path / "hello.json").write_text('{"token": "t-1"}', encoding="utf-8")
+    (tmp_path / "ok.json").write_text('{"items": [{"name": "a"}, {"name": "b"}], "error": null}', encoding="utf-8")
+    (tmp_path / "fail.json").write_text('{"ok": false, "error": "invalid_auth"}', encoding="utf-8")
+    (tmp_path / "rpc-fail.json").write_text('{"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, '
+                                            '"message": "Method not found"}}', encoding="utf-8")
+    (tmp_path / "stream.txt").write_text('event: message\r\ndata: {"note": 1}\r\n\r\n: ping\r\n\r\n'
+                                         'data: {"result":\r\ndata:  {"items": [{"name": "c"}]}}\r\n\r\n',
+                                         encoding="utf-8", newline="")
+    server = FixtureServer(tmp_path, {
+        "require": {"headers": {"X-Session": "s-1", "X-Token": "t-1"}},
+        "routes": [
+            {"method": "POST", "path": "/hello", "json": {"hi": "1"}, "require": {}, "headers": {"X-Session": "s-1"},
+             "body": "hello.json"},
+            {"path": "/ok", "body": "ok.json"},
+            {"path": "/fail", "body": "fail.json"},
+            {"path": "/rpc-fail", "body": "rpc-fail.json"},
+            {"path": "/stream", "body": "stream.txt", "contentType": "text/event-stream"}]})
+    af = AgentFrontier(definitions=[defs])
+    conn = ConnectionConfig.from_json({"id": "features", "type": "features", "properties": {"baseUrl": server.base_url},
+                                       "auth": {"method": "none"}})
+    return af, conn, server
+
+
+def test_handshake_error_path_and_event_stream(tmp_path):
+    af, conn, server = _http_features_sdk(tmp_path)
+    try:
+        with af.open(conn) as s:
+            assert [r.get("name") for r in s.run("ok", Scope.root())] == ["a", "b"]
+            assert [r.get("name") for r in s.run("stream", Scope.root())] == ["c"]
+            for op, message in (("fail", "invalid_auth"), ("rpcFail", "Method not found")):
+                with pytest.raises(AgentFrontierError) as e:
+                    s.run(op, Scope.root())
+                assert e.value.code == "QUERY_FAILED", op
+                assert e.value.message.endswith("returned an error: " + message), e.value.message
+        assert [r for r in server.requests if r.startswith("POST")] == ["POST /hello"]
+    finally:
+        server.close()

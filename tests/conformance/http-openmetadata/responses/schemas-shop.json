@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "id": "5e0c",
+      "name": "sales",
+      "fullyQualifiedName": "mysql_prod.shop.sales",
+      "description": "Sales data"
+    },
+    {
+      "id": "5e0d",
+      "name": "archive",
+      "fullyQualifiedName": "mysql_prod.shop.archive"
+    }
+  ],
+  "paging": {
+    "total": 2
+  }
+}

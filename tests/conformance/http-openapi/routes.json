@@ -1,0 +1,13 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Bearer test-token"
+    }
+  },
+  "routes": [
+    {
+      "path": "/openapi.json",
+      "body": "responses/openapi.json"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "classes": [
+    {
+      "class": "Article",
+      "description": "News articles",
+      "vectorizer": "text2vec-openai",
+      "vectorIndexType": "hnsw",
+      "vectorIndexConfig": {
+        "distance": "cosine",
+        "ef": -1
+      },
+      "multiTenancyConfig": {
+        "enabled": false
+      },
+      "replicationConfig": {
+        "factor": 1
+      },
+      "properties": [
+        {
+          "name": "title",
+          "dataType": [
+            "text"
+          ],
+          "description": "Headline",
+          "tokenization": "word",
+          "indexFilterable": true,
+          "indexSearchable": true
+        },
+        {
+          "name": "wordCount",
+          "dataType": [
+            "int"
+          ],
+          "indexFilterable": true,
+          "indexSearchable": false
+        },
+        {
+          "name": "tags",
+          "dataType": [
+            "text[]"
+          ],
+          "tokenization": "field",
+          "indexFilterable": true,
+          "indexSearchable": true
+        },
+        {
+          "name": "author",
+          "dataType": [
+            "Author"
+          ],
+          "description": "Who wrote it"
+        }
+      ]
+    },
+    {
+      "class": "Author",
+      "vectorizer": "none",
+      "vectorIndexType": "hnsw",
+      "vectorIndexConfig": {
+        "distance": "dot"
+      },
+      "multiTenancyConfig": {
+        "enabled": true
+      },
+      "replicationConfig": {
+        "factor": 1
+      },
+      "properties": [
+        {
+          "name": "name",
+          "dataType": [
+            "text"
+          ],
+          "tokenization": "word",
+          "indexFilterable": true,
+          "indexSearchable": true
+        }
+      ]
+    }
+  ]
+}

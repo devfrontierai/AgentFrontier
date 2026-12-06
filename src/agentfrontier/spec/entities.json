@@ -54,7 +54,7 @@
     "dataset": {
       "aspect": "metadata",
       "category": "metadata",
-      "description": "Something that holds records: table, view, file, index, collection, API endpoint, topic.",
+      "description": "Something that holds records or describes their shape: table, view, file, index, collection, API endpoint, topic, schema, metric, channel, tool.",
       "fields": {
         "name": "string",
         "type": "string",
@@ -72,7 +72,7 @@
       },
       "enums": {
         "type": {
-          "values": ["table", "view", "materialized_view", "partitioned_table", "foreign_table", "external_table", "temporary_table", "system_table", "file", "index", "collection", "endpoint", "topic", "other"],
+          "values": ["table", "view", "materialized_view", "partitioned_table", "foreign_table", "external_table", "temporary_table", "system_table", "file", "index", "collection", "endpoint", "topic", "schema", "metric", "channel", "tool", "other"],
           "synonyms": {
             "base_table": "table",
             "dynamic_table": "table",

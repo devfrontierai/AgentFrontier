@@ -1,0 +1,241 @@
+{
+  "specVersion": "1",
+  "id": "openmetadata",
+  "name": "OpenMetadata",
+  "protocol": "http",
+  "category": "catalog",
+  "status": "experimental",
+  "description": "The tables an OpenMetadata server catalogs, through its REST API (1.x): databases (named by their fully qualified name, service.database), schemas, and tables and views with their descriptions, and their columns with data types, lengths and constraints. Lists are paged with the after cursor; the columns of a schema's tables come from one more paged listing per schema. Deleted entities are left out, as the API does by default. Names that contain dots (quoted in OpenMetadata's fully qualified names) are not supported. Owners, nested columns, tags, glossary terms and lineage are not read yet. Exercised against recorded responses; not yet run against a live server.",
+  "properties": [
+    {
+      "key": "baseUrl",
+      "label": "OpenMetadata URL",
+      "type": "string",
+      "required": true,
+      "help": "https://<host>:8585"
+    },
+    {
+      "key": "databases",
+      "label": "Databases to read",
+      "type": "list",
+      "help": "Empty or *: every database. Or fully qualified names (service.database); wildcards allowed."
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "auth": [
+    "token"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{baseUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 1000
+      },
+      "auth": {
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        }
+      }
+    }
+  },
+  "version": {
+    "request": {
+      "path": "/api/v1/system/version"
+    },
+    "fields": {
+      "version": "version"
+    }
+  },
+  "hierarchy": [
+    {
+      "level": "database",
+      "label": "Database",
+      "list": "databases",
+      "select": "databases"
+    },
+    {
+      "level": "schema",
+      "label": "Schema",
+      "list": "schemas"
+    }
+  ],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "path": "/api/v1/system/version"
+      },
+      "fields": {
+        "version": "version",
+        "revision": "revision"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": "/api/v1/system/version"
+      },
+      "fields": {
+        "product": {
+          "value": "OpenMetadata"
+        },
+        "version": "version",
+        "revision": "revision"
+      },
+      "extras": "drop"
+    },
+    "databases": {
+      "entity": "container",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.paging.after",
+        "size": 100
+      },
+      "request": {
+        "path": "/api/v1/databases",
+        "query": {
+          "limit": "{{limit}}",
+          "after": "{{cursor}}"
+        }
+      },
+      "records": "$.data[*]",
+      "fields": {
+        "name": "fullyQualifiedName",
+        "comment": "description",
+        "service": "$.service.name",
+        "serviceType": "serviceType"
+      },
+      "extras": "drop"
+    },
+    "schemas": {
+      "entity": "container",
+      "scope": "database",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.paging.after",
+        "size": 100
+      },
+      "request": {
+        "path": "/api/v1/databaseSchemas",
+        "query": {
+          "database": "{{database}}",
+          "limit": "{{limit}}",
+          "after": "{{cursor}}"
+        }
+      },
+      "records": "$.data[*]",
+      "fields": {
+        "name": "name",
+        "comment": "description"
+      },
+      "extras": "drop"
+    },
+    "datasets": {
+      "entity": "dataset",
+      "scope": "schema",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.paging.after",
+        "size": 100
+      },
+      "request": {
+        "path": "/api/v1/tables",
+        "query": {
+          "databaseSchema": "{{database}}.{{schema}}",
+          "limit": "{{limit}}",
+          "after": "{{cursor}}"
+        }
+      },
+      "records": "$.data[*]",
+      "fields": {
+        "name": "name",
+        "type": {
+          "from": "tableType",
+          "values": {
+            "Regular": "table",
+            "Transient": "table",
+            "Iceberg": "table",
+            "Dynamic": "table",
+            "External": "external_table",
+            "View": "view",
+            "SecureView": "view",
+            "MaterializedView": "materialized_view",
+            "Partitioned": "partitioned_table",
+            "Foreign": "foreign_table",
+            "Local": "temporary_table"
+          },
+          "else": "other"
+        },
+        "comment": "description",
+        "updatedAt": {
+          "template": "{{updatedAt|epochMs}}"
+        },
+        "fullyQualifiedName": "fullyQualifiedName",
+        "id": "id"
+      },
+      "extras": "drop"
+    },
+    "fields": {
+      "entity": "field",
+      "scope": "schema",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.paging.after",
+        "size": 100
+      },
+      "request": {
+        "path": "/api/v1/tables",
+        "query": {
+          "databaseSchema": "{{database}}.{{schema}}",
+          "fields": "columns",
+          "limit": "{{limit}}",
+          "after": "{{cursor}}"
+        }
+      },
+      "records": {
+        "path": "$.data[*]",
+        "each": "$.columns[*]",
+        "parent": {
+          "dataset": "name"
+        }
+      },
+      "fields": {
+        "name": "name",
+        "dataType": "dataType",
+        "ordinal": "ordinalPosition",
+        "nullable": {
+          "from": "constraint",
+          "values": {
+            "NULL": true,
+            "NOT_NULL": false,
+            "PRIMARY_KEY": false
+          }
+        },
+        "maxLength": "dataLength",
+        "comment": "description",
+        "dataTypeDisplay": "dataTypeDisplay",
+        "constraint": "constraint"
+      },
+      "extras": "drop"
+    }
+  }
+}

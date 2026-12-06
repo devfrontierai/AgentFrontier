@@ -1,0 +1,28 @@
+{
+  "description": "HTTP engine on the Slack Web API with a bot token: channels from conversations.list as datasets over two pages of cursor paging (the last page's next_cursor is empty), epoch seconds turned into ISO times, and the workspace from auth.test. Responses carry ok: true; errorPath reads $.error.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-slack",
+    "name": "Conformance slack",
+    "type": "slack",
+    "properties": {
+      "baseUrl": "{{baseUrl}}"
+    },
+    "auth": {
+      "method": "token",
+      "token": "xoxb-test-token"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

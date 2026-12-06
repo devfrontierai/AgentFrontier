@@ -1,0 +1,34 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Basic U1JLRVkxMjM6c3Itc2VjcmV0"
+    }
+  },
+  "routes": [
+    {
+      "path": "/config",
+      "body": "responses/config.json",
+      "contentType": "application/vnd.schemaregistry.v1+json"
+    },
+    {
+      "path": "/subjects",
+      "body": "responses/subjects.json",
+      "contentType": "application/vnd.schemaregistry.v1+json"
+    },
+    {
+      "path": "/subjects/orders-value/versions/latest/schema",
+      "body": "responses/orders-value.json",
+      "contentType": "application/vnd.schemaregistry.v1+json"
+    },
+    {
+      "path": "/subjects/orders-key/versions/latest/schema",
+      "body": "responses/orders-key.json",
+      "contentType": "application/vnd.schemaregistry.v1+json"
+    },
+    {
+      "path": "/subjects/customers-value/versions/latest/schema",
+      "body": "responses/customers-value.json",
+      "contentType": "application/vnd.schemaregistry.v1+json"
+    }
+  ]
+}

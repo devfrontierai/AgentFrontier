@@ -1,0 +1,21 @@
+{"comment":"A pet for sale.","entity":"dataset","name":"Pet","properties":{"schemaType":"object"},"source":"conf-openapi","type":"schema"}
+{"comment":"Create a pet","entity":"dataset","name":"POST /pets","properties":{"method":"POST","operationId":"createPet","path":"/pets","tags":["pets"]},"source":"conf-openapi","type":"endpoint"}
+{"comment":"How many pets to return","dataType":"integer","dataset":"GET /pets","entity":"field","name":"limit","nullable":true,"properties":{"format":"int32","in":"query","kind":"parameter"},"source":"conf-openapi"}
+{"comment":"Info for a specific pet","entity":"dataset","name":"GET /pets/{petId}","properties":{"method":"GET","operationId":"showPetById","path":"/pets/{petId}","tags":["pets"]},"source":"conf-openapi","type":"endpoint"}
+{"comment":"List all pets","entity":"dataset","name":"GET /pets","properties":{"method":"GET","operationId":"listPets","path":"/pets","tags":["pets"]},"source":"conf-openapi","type":"endpoint"}
+{"comment":"Sells pets.","definition":"openapi","entity":"source","name":"Conformance openapi","product":"Pet Store","properties":{"openapi":"3.0.3","server":"https://petstore.example.com/v1"},"source":"conf-openapi","version":"1.2.0"}
+{"comment":"The id of the pet","dataType":"string","dataset":"GET /pets/{petId}","entity":"field","name":"petId","nullable":false,"properties":{"in":"path","kind":"parameter"},"source":"conf-openapi"}
+{"comment":"The pet's name","dataType":"string","dataset":"Pet","entity":"field","maxLength":100,"name":"name","properties":{"kind":"property"},"source":"conf-openapi"}
+{"dataType":"Category","dataset":"Pet","entity":"field","name":"category","properties":{"kind":"property"},"source":"conf-openapi"}
+{"dataType":"array","dataset":"Pet","entity":"field","name":"related","properties":{"itemsRef":"#/components/schemas/Category","kind":"property"},"source":"conf-openapi"}
+{"dataType":"array","dataset":"Pet","entity":"field","name":"tags","properties":{"items":"string","kind":"property"},"source":"conf-openapi"}
+{"dataType":"integer","dataset":"Category","entity":"field","name":"id","properties":{"kind":"property"},"source":"conf-openapi"}
+{"dataType":"integer","dataset":"Error","entity":"field","name":"code","properties":{"format":"int32","kind":"property"},"source":"conf-openapi"}
+{"dataType":"integer","dataset":"Pet","entity":"field","name":"id","properties":{"format":"int64","kind":"property","readOnly":true},"source":"conf-openapi"}
+{"dataType":"string","dataset":"Category","entity":"field","name":"name","properties":{"kind":"property"},"source":"conf-openapi"}
+{"dataType":"string","dataset":"Error","entity":"field","name":"message","properties":{"kind":"property"},"source":"conf-openapi"}
+{"dataType":"string","dataset":"Pet","entity":"field","name":"status","nullable":true,"properties":{"enum":["available","sold"],"kind":"property"},"source":"conf-openapi"}
+{"dataset":"GET /pets","entity":"field","name":"Status","nullable":true,"properties":{"kind":"parameter"},"source":"conf-openapi"}
+{"entity":"dataset","name":"Category","properties":{"schemaType":"object"},"source":"conf-openapi","type":"schema"}
+{"entity":"dataset","name":"DELETE /pets/{petId}","properties":{"deprecated":true,"description":"Removes a pet from the store.","method":"DELETE","operationId":"deletePet","path":"/pets/{petId}"},"source":"conf-openapi","type":"endpoint"}
+{"entity":"dataset","name":"Error","properties":{"schemaType":"object","title":"Error"},"source":"conf-openapi","type":"schema"}
