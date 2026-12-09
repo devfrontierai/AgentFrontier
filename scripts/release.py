@@ -137,7 +137,8 @@ def check(tag: str, notes: Path | None) -> None:
     if notes:
         install = "\n".join(f'pip install "{n} @ {REPO}/releases/download/{tag}/{n.replace("-", "_")}-{v}-py3-none-any.whl"'
                             for n, v in versions.items())
-        write_text_lf(notes, unwrap(body) + "\n\n## Distributions\n\n"
+        body = re.sub(r"\]\((?!https?:|#)([^)]+)\)", lambda m: f"]({REPO}/blob/{tag}/{m.group(1)})", unwrap(body))
+        write_text_lf(notes, body + "\n\n## Distributions\n\n"
                       + "\n".join(f"* `{n}` {v}" for n, v in versions.items())
                       + "\n\nInstall from this release (the extensions need the core first):\n\n```bash\n"
                       + install + "\n```\n\n"
