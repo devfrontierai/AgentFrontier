@@ -1,0 +1,123 @@
+name: release
+
+# Publishes a version tag vX.Y.Z (made by scripts/release.py) as a GitHub release. It checks the versions and the
+# changelog, runs the tests, builds the core and both extensions (a wheel and an sdist each), installs them from the
+# files, and publishes the six files, SHA256SUMS and the changelog section as the release notes.
+#
+# To rebuild an existing tag: Actions > release > Run workflow, with the tag picked under "Use workflow from".
+# PyPI: the pypi job runs once the repository variable PYPI_PUBLISH is "true"; docs/releasing.md has the one-time
+# setup on pypi.org (trusted publishing, so no token is stored here).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  test:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the tag, the versions and the changelog
+        run: python scripts/release.py --check "$GITHUB_REF_NAME"
+      - name: Tests (core and both extensions)
+        run: |
+          pip install -e ".[dev]" -e ./extensions/capabilities -e ./extensions/synth
+          python -m pytest -q
+      - name: The core has no runtime dependencies
+        run: |
+          python -m venv /tmp/core && /tmp/core/bin/pip install -q .
+          test "$(/tmp/core/bin/pip list --format=freeze | grep -v -i -E '^(agentfrontier|pip|setuptools|wheel)==' | wc -l)" = 0
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Release notes from the changelog
+        id: check
+        run: |
+          mkdir -p out/dist
+          python scripts/release.py --check "$GITHUB_REF_NAME" --notes out/notes.md >> "$GITHUB_OUTPUT"
+      - name: Build the core and both extensions
+        run: |
+          pip install -q build
+          for d in . extensions/capabilities extensions/synth; do python -m build --outdir out/dist "$d"; done
+          ls -l out/dist
+          test "$(ls out/dist | wc -l)" = 6
+      - name: Install from the files
+        run: |
+          tar -tzf out/dist/agentfrontier-*.tar.gz | grep -q 'spec/definitions/.*\.json$'
+          python -m venv /tmp/v
+          /tmp/v/bin/pip install -q out/dist/*.whl
+          /tmp/v/bin/python - <<'EOF'
+          import agentfrontier, agentfrontier_capabilities, agentfrontier_synth
+          from importlib.metadata import version
+          for m, d in [(agentfrontier, "agentfrontier"), (agentfrontier_capabilities, "agentfrontier-capabilities"),
+                       (agentfrontier_synth, "agentfrontier-synth")]:
+              assert m.__version__ == version(d), (d, m.__version__, version(d))
+              print(d, m.__version__)
+          n = len(agentfrontier.AgentFrontier().list_definitions())
+          assert n > 0
+          print(n, "source definitions")
+          EOF
+          /tmp/v/bin/agentfrontier --help > /dev/null
+      - name: Checksums
+        run: cd out/dist && sha256sum * > ../SHA256SUMS && cat ../SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: out/
+
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: out/
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: AgentFrontier ${{ needs.build.outputs.version }}
+          body_path: out/notes.md
+          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.build.outputs.prerelease == 'true' && 'false' || 'true' }}
+          fail_on_unmatched_files: true
+          files: |
+            out/dist/*
+            out/SHA256SUMS
+
+  pypi:
+    needs: github-release
+    if: vars.PYPI_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: out/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: out/dist/

@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import OptimizeError, ParseError, UnsupportedError
+from sqlglot.tokens import TokenType
 
 __all__ = ["SchemaCatalog", "Check", "ValidationReport", "validate_sql", "sqlglot_dialect", "referenced_tables"]
 
@@ -191,7 +192,7 @@ def validate_sql(sql: str, dialect: str = "postgres", catalog: SchemaCatalog | N
         rep.tables = [((s + ".") if s else "") + n for s, n in refs]
         rep.checks.append(Check("tables", "skip", "no catalog given; references not checked"))
 
-    for c in _lint(tree):
+    for c in _lint(tree, text, dialect):
         rep.checks.append(c)
 
     if target_dialect and sqlglot_dialect(target_dialect) != dialect:
@@ -259,14 +260,29 @@ def _column_message(err: str, catalog: SchemaCatalog, resolved: dict) -> str:
             + ("; did you mean " + ", ".join(close) + "?" if close else ""))
 
 
-def _lint(tree: exp.Expression) -> Iterable[Check]:
+def _lint(tree: exp.Expression, text: str, dialect: str) -> Iterable[Check]:
     if any(isinstance(s.parent, (exp.Select, exp.Column)) for s in tree.find_all(exp.Star)):  # not count(*)
         yield Check("select_star", "warn", "SELECT * reads every column; name the columns you need")
+    # A cross join written as CROSS JOIN is deliberate. sqlglot 30.28 and later also parse a bare JOIN as a CROSS
+    # join, so the written CROSS JOINs are counted from the tokens rather than read from the tree.
+    written = _written_cross_joins(text, dialect)
     for j in tree.find_all(exp.Join):
-        if not j.args.get("on") and not j.args.get("using") and (j.args.get("kind") or "").upper() != "CROSS" \
-                and not isinstance(j.this, (exp.Unnest, exp.Lateral)):
-            yield Check("join_condition", "warn", "a join without ON or USING is a cross join")
-            break
+        if j.args.get("on") or j.args.get("using") or isinstance(j.this, (exp.Unnest, exp.Lateral)):
+            continue
+        if (j.args.get("kind") or "").upper() == "CROSS" and written > 0:
+            written -= 1
+            continue
+        yield Check("join_condition", "warn", "a join without ON or USING is a cross join")
+        break
+
+
+def _written_cross_joins(text: str, dialect: str) -> int:
+    try:
+        tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(text)
+    except Exception:  # noqa: BLE001 - the text parsed already; a tokenizer surprise only costs the lint
+        return 0
+    return sum(1 for a, b in zip(tokens, tokens[1:])
+               if a.token_type == TokenType.CROSS and b.token_type == TokenType.JOIN)
 
 
 def _check_policy(rep: ValidationReport, catalog: SchemaCatalog, policy: Callable) -> None:

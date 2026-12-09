@@ -5,6 +5,17 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased: plan phase 5 slice and phase 6 synth
 
+The first published release: it also carries everything listed under 0.4.0, which was never published.
+
+* **Releases.** A version tag `vX.Y.Z` made by `scripts/release.py` publishes a GitHub release with the wheel and
+  sdist of the core and both extensions, `SHA256SUMS` and the changelog section as notes
+  ([docs/releasing.md](docs/releasing.md)). PyPI follows once it is set up.
+* **Fix (`agentfrontier-capabilities`):** `validate_sql` warns again about a bare `JOIN` without `ON` or `USING`.
+  sqlglot 30.28 and later parse it as a `CROSS JOIN`, so the warning had stopped; a written `CROSS JOIN` still
+  passes.
+* **`agentfrontier-capabilities` and `agentfrontier-synth`** need `agentfrontier>=0.5.0` (they use
+  `agentfrontier.provenance`).
+
 * **Cancelling a run.** `af.run(config, listener, cancellation)` with a `Cancellation`: `cancel()` from another
   thread stops the run between steps and interrupts the statement in flight, and the report is `CANCELLED` (no
   checkpoint commit, no run-health verdict). `EngineSession.interrupt()` does the interrupting: the driver's cancel
@@ -38,7 +49,7 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
   foreign-key integrity, scenarios and rules; masking and tokenization operators; validation, k-anonymity,
   leakage and distribution checks; CSV, JSON Lines and SQL export with a manifest.
 
-## 0.4.0 (unreleased): plan phase 3
+## 0.4.0 (never published; part of 0.5.0): plan phase 3
 
 Implements **spec-v1.5.0**.
 

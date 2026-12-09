@@ -42,11 +42,12 @@ folder of files. Pass it a connection file. See [examples/README.md](examples/RE
 
 ## Install
 
-AgentFrontier is not published on PyPI yet. Install it from GitHub, with the extras for the drivers you need:
+AgentFrontier is not published on PyPI yet. Install a [release](https://github.com/devfrontierai/AgentFrontier/releases) from GitHub, with the extras for
+the drivers you need:
 
 ```bash
-pip install "agentfrontier @ git+https://github.com/devfrontierai/AgentFrontier.git"            # core: SQLite, HTTP sources, local files
-pip install "agentfrontier[postgres] @ git+https://github.com/devfrontierai/AgentFrontier.git"  # + psycopg 3 (PostgreSQL, Redshift)
+pip install "agentfrontier @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0"            # core: SQLite, HTTP sources, local files
+pip install "agentfrontier[postgres] @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0"  # + psycopg 3 (PostgreSQL, Redshift)
 ```
 
 | Extra | Driver |
@@ -282,6 +283,7 @@ This repository vendors a copy pinned to a tag (`scripts/spec.lock`):
 * [docs/governance.md](docs/governance.md): policies, masking, classification, the authority graph, audit
 * [docs/cli.md](docs/cli.md): commands and options
 * [docs/testing.md](docs/testing.md): the test suites and how to run them
+* [docs/releasing.md](docs/releasing.md): versions, making a release, and PyPI
 
 ## License
 
