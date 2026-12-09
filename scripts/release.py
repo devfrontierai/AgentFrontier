@@ -97,6 +97,22 @@ def section(version: str) -> str:
     return text[m.end():m.end() + nxt.start() if nxt else len(text)].strip()
 
 
+def unwrap(markdown: str) -> str:
+    """Join the changelog's wrapped lines: a GitHub release page shows every line break."""
+    out: list[str] = []
+    fenced = False
+    for line in markdown.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        joins = (not fenced and out and out[-1].strip() and line.strip() and not out[-1].startswith(("```", "|", "#"))
+                 and not line.lstrip().startswith(("* ", "- ", "#", "|", "```")))
+        if joins:
+            out[-1] += " " + line.strip()
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def check(tag: str, notes: Path | None) -> None:
     versions = {}
     for name, pyproject, init in DISTS:
@@ -121,7 +137,7 @@ def check(tag: str, notes: Path | None) -> None:
     if notes:
         install = "\n".join(f'pip install "{n} @ {REPO}/releases/download/{tag}/{n.replace("-", "_")}-{v}-py3-none-any.whl"'
                             for n, v in versions.items())
-        write_text_lf(notes, body + "\n\n## Distributions\n\n"
+        write_text_lf(notes, unwrap(body) + "\n\n## Distributions\n\n"
                       + "\n".join(f"* `{n}` {v}" for n, v in versions.items())
                       + "\n\nInstall from this release (the extensions need the core first):\n\n```bash\n"
                       + install + "\n```\n\n"
