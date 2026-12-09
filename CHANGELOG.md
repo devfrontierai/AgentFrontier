@@ -3,7 +3,11 @@
 Versions follow semantic versioning. Each release names the spec tag it implements; see the spec's
 [VERSIONING.md](https://github.com/devfrontierai/agentfrontier-spec/blob/main/VERSIONING.md).
 
-## Unreleased: plan phase 5 slice and phase 6 synth
+## Unreleased
+
+## 0.5.0 (2026-12-09): plan phase 5 slice and phase 6 synth
+
+Implements **spec-v1.9.0**.
 
 The first published release: it also carries everything listed under 0.4.0, which was never published.
 

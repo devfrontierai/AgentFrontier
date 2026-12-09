@@ -17,7 +17,7 @@ from .sinks import MemorySink, RunContext, Sink, SinkProvider
 
 SourceSession = EngineSession
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "AgentFrontier", "AgentFrontierError", "AuthConfig", "Cancellation", "Category", "CheckpointStore", "Column", "ConnectionConfig",

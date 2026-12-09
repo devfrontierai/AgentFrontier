@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentfrontier"
-version = "0.4.0"
+version = "0.5.0"
 description = "Configuration-driven data source SDK: one engine per protocol, one JSON definition per source (Python edition)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
