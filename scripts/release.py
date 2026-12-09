@@ -57,6 +57,12 @@ def key(v: str) -> tuple:
     return int(major), int(minor), int(patch), (pre or "z"), int(n or 0)  # a final release sorts after its rcs
 
 
+def write_text_lf(path: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write with LF line ends, as the repository keeps them, also on Windows."""
+    with open(path, "w", encoding=encoding, newline="\n") as f:
+        f.write(text)
+
+
 def read_version(path: Path, pattern: re.Pattern) -> str:
     m = pattern.search(path.read_text(encoding="utf-8"))
     if not m:
@@ -67,7 +73,7 @@ def read_version(path: Path, pattern: re.Pattern) -> str:
 def set_version(path: Path, pattern: re.Pattern, version: str) -> None:
     text = path.read_text(encoding="utf-8")
     m = pattern.search(text)
-    path.write_text(text[:m.start(1)] + version + text[m.end(1):], encoding="utf-8")
+    write_text_lf(path, text[:m.start(1)] + version + text[m.end(1):], encoding="utf-8")
 
 
 def spec_ref() -> str:
@@ -115,13 +121,12 @@ def check(tag: str, notes: Path | None) -> None:
     if notes:
         install = "\n".join(f'pip install "{n} @ {REPO}/releases/download/{tag}/{n.replace("-", "_")}-{v}-py3-none-any.whl"'
                             for n, v in versions.items())
-        notes.write_text(
-            body + "\n\n## Distributions\n\n"
-            + "\n".join(f"* `{n}` {v}" for n, v in versions.items())
-            + "\n\nInstall from this release (the extensions need the core first):\n\n```bash\n" + install + "\n```\n\n"
-            + f"Or from the tag: `pip install \"agentfrontier @ git+{REPO}.git@{tag}\"`. "
-            + "`SHA256SUMS` lists the checksums of the files.\n",
-            encoding="utf-8")
+        write_text_lf(notes, body + "\n\n## Distributions\n\n"
+                      + "\n".join(f"* `{n}` {v}" for n, v in versions.items())
+                      + "\n\nInstall from this release (the extensions need the core first):\n\n```bash\n"
+                      + install + "\n```\n\n"
+                      + f"Or from the tag: `pip install \"agentfrontier @ git+{REPO}.git@{tag}\"`. "
+                      + "`SHA256SUMS` lists the checksums of the files.\n")
     print("version=" + core)
     print("prerelease=" + prerelease)
 
@@ -165,7 +170,7 @@ def prepare(version: str, ext: dict[str, str | None], floor: bool, push: bool) -
     if "**" + ref + "**" not in body:
         heading += f"\nImplements **{ref}**.\n"
     text = text[:m.start()] + "## Unreleased\n\n" + heading + text[m.end() + 1:]
-    CHANGELOG.write_text(text, encoding="utf-8")
+    write_text_lf(CHANGELOG, text, encoding="utf-8")
 
     set_version(DISTS[0][1], PYPROJECT_VERSION, version)
     set_version(DISTS[0][2], INIT_VERSION, version)
@@ -175,7 +180,7 @@ def prepare(version: str, ext: dict[str, str | None], floor: bool, push: bool) -
             set_version(init, INIT_VERSION, new)
         if floor:
             text = pyproject.read_text(encoding="utf-8")
-            pyproject.write_text(FLOOR.sub(lambda f: f.group(0).replace(">=" + f.group(1), ">=" + version), text),
+            write_text_lf(pyproject, FLOOR.sub(lambda f: f.group(0).replace(">=" + f.group(1), ">=" + version), text),
                                  encoding="utf-8")
 
     check(tag, None)  # the tagged commit has to pass what the workflow checks
