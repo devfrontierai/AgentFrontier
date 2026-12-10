@@ -132,6 +132,8 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out/dist
           cd out/dist && sha256sum -c SHA256SUMS && mv SHA256SUMS .. && ls -l
           test "$(ls | wc -l)" = 6
+      # skip-existing: a re-run uploads what is missing (these are the GitHub release's own files, checked above).
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: out/dist/
+          skip-existing: true

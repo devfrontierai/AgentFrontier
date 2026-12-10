@@ -57,7 +57,9 @@ GitHub. To turn it on:
 
 1. On pypi.org, under *Your projects > Publishing*, add a pending trusted publisher for each of `agentfrontier`,
    `agentfrontier-capabilities` and `agentfrontier-synth`: owner `devfrontierai`, repository `AgentFrontier`,
-   workflow `release.yml`, environment `pypi`.
+   workflow `release.yml`, environment `pypi`. PyPI keeps only one pending publisher per workflow, so the first
+   upload creates `agentfrontier` and stops at the extensions; add the next pending publisher and run it again (it
+   skips files already on PyPI).
 2. In the repository settings, create the environment `pypi` (optionally with required reviewers) and the variable
    `PYPI_PUBLISH` = `true`.
 3. To put a release that is already on GitHub onto PyPI, run *Actions > release > Run workflow* from `main` with its
