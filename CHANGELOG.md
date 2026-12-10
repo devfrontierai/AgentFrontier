@@ -5,6 +5,11 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+* **PyPI.** `agentfrontier` 0.5.0, `agentfrontier-capabilities` 0.1.0 and `agentfrontier-synth` 0.1.0 are on PyPI,
+  and every release from now on goes there too. The `pypi` job uploads the GitHub release's own files after
+  checking them against `SHA256SUMS`, and a run from `main` with `pypi_tag` uploads an existing release
+  ([docs/releasing.md](docs/releasing.md)).
+
 ## 0.5.0 (2026-12-09): plan phase 5 slice and phase 6 synth
 
 Implements **spec-v1.9.0**.

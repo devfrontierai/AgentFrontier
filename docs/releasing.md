@@ -37,11 +37,11 @@ To rebuild an existing tag (a failed run, say): Actions > release > Run workflow
 ## Install a release
 
 ```bash
-pip install "agentfrontier[postgres] @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0"
-pip install "agentfrontier-capabilities @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0#subdirectory=extensions/capabilities"
+pip install "agentfrontier[postgres]==0.5.0" "agentfrontier-capabilities==0.1.0"
 ```
 
-or the wheels from the release page (the notes list the commands). Avero's weekly release builds with the latest
+or the wheels from the release page, or the tag:
+`pip install "agentfrontier @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0"`. Avero's weekly release builds with the latest
 AgentFrontier release by default.
 
 ## The spec check
@@ -50,18 +50,19 @@ AgentFrontier release by default.
 repository on GitHub, which is not there yet, so until then the job fails and `scripts/release.py` makes the same
 comparison against the local checkout before every release.
 
-## PyPI (not set up yet)
+## PyPI
 
 The `pypi` job of `release.yml` publishes the three distributions with trusted publishing, so no token is stored in
-GitHub. To turn it on:
+GitHub. It has been on since 10 Dec 2026 (0.5.0 was the first version on PyPI). The one-time setup, should it need
+redoing (a new extension needs step 1 for its own name):
 
 1. On pypi.org, under *Your projects > Publishing*, add a pending trusted publisher for each of `agentfrontier`,
    `agentfrontier-capabilities` and `agentfrontier-synth`: owner `devfrontierai`, repository `AgentFrontier`,
    workflow `release.yml`, environment `pypi`. PyPI keeps only one pending publisher per workflow, so the first
    upload creates `agentfrontier` and stops at the extensions; add the next pending publisher and run it again (it
    skips files already on PyPI).
-2. In the repository settings, create the environment `pypi` (optionally with required reviewers) and the variable
-   `PYPI_PUBLISH` = `true`.
+2. In the repository settings, set the Actions variable `PYPI_PUBLISH` = `true`. The environment `pypi` is
+   created by the first run that uses it; a repository admin can add required reviewers to it.
 3. To put a release that is already on GitHub onto PyPI, run *Actions > release > Run workflow* from `main` with its
    tag (say `v0.5.0`) in `pypi_tag`. Only the `pypi` job runs, and nothing is rebuilt. From then on every new tag
    goes to PyPI after its GitHub release.

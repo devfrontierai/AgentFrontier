@@ -140,7 +140,9 @@ def check(tag: str, notes: Path | None) -> None:
         body = re.sub(r"\]\((?!https?:|#)([^)]+)\)", lambda m: f"]({REPO}/blob/{tag}/{m.group(1)})", unwrap(body))
         write_text_lf(notes, body + "\n\n## Distributions\n\n"
                       + "\n".join(f"* `{n}` {v}" for n, v in versions.items())
-                      + "\n\nInstall from this release (the extensions need the core first):\n\n```bash\n"
+                      + "\n\nFrom PyPI:\n\n```bash\npip install "
+                      + " ".join(f"{n}=={v}" for n, v in versions.items()) + "\n```\n\n"
+                      + "Or from the files of this release (the extensions need the core first):\n\n```bash\n"
                       + install + "\n```\n\n"
                       + f"Or from the tag: `pip install \"agentfrontier @ git+{REPO}.git@{tag}\"`. "
                       + "`SHA256SUMS` lists the checksums of the files.\n")

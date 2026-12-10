@@ -42,13 +42,16 @@ folder of files. Pass it a connection file. See [examples/README.md](examples/RE
 
 ## Install
 
-AgentFrontier is not published on PyPI yet. Install a [release](https://github.com/devfrontierai/AgentFrontier/releases) from GitHub, with the extras for
-the drivers you need:
+Install from [PyPI](https://pypi.org/project/agentfrontier/), with the extras for the drivers you need:
 
 ```bash
-pip install "agentfrontier @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0"            # core: SQLite, HTTP sources, local files
-pip install "agentfrontier[postgres] @ git+https://github.com/devfrontierai/AgentFrontier.git@v0.5.0"  # + psycopg 3 (PostgreSQL, Redshift)
+pip install agentfrontier              # core: SQLite, HTTP sources, local files
+pip install "agentfrontier[postgres]"  # + psycopg 3 (PostgreSQL, Redshift)
+pip install agentfrontier-capabilities agentfrontier-synth  # the extensions
 ```
+
+Each version is also a [GitHub release](https://github.com/devfrontierai/AgentFrontier/releases) with the same files
+and their checksums.
 
 | Extra | Driver |
 |---|---|
@@ -64,9 +67,8 @@ pip install "agentfrontier[postgres] @ git+https://github.com/devfrontierai/Agen
 | `kafka` | kafka-python: the kafka sink |
 | `yaml` | PyYAML: governance rules files written in YAML |
 
-From a checkout: `pip install -e ".[dev,postgres,mysql,oracle,neo4j]"`. Once the package is on PyPI this becomes
-`pip install "agentfrontier[postgres]"`. [docs/integration.md](docs/integration.md) covers pinning, connection
-files, integration patterns and a production checklist.
+From a checkout: `pip install -e ".[dev,postgres,mysql,oracle,neo4j]"`. [docs/integration.md](docs/integration.md)
+covers pinning, connection files, integration patterns and a production checklist.
 
 ## Quick start: library
 
