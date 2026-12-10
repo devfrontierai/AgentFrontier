@@ -60,5 +60,10 @@ GitHub. To turn it on:
    workflow `release.yml`, environment `pypi`.
 2. In the repository settings, create the environment `pypi` (optionally with required reviewers) and the variable
    `PYPI_PUBLISH` = `true`.
-3. Re-run the release workflow for the latest tag, or wait for the next one. A version can be uploaded to PyPI only
-   once, so check the GitHub release first.
+3. To put a release that is already on GitHub onto PyPI, run *Actions > release > Run workflow* from `main` with its
+   tag (say `v0.5.0`) in `pypi_tag`. Only the `pypi` job runs, and nothing is rebuilt. From then on every new tag
+   goes to PyPI after its GitHub release.
+
+The `pypi` job uploads the files of the GitHub release, after checking them against its `SHA256SUMS`, so PyPI and
+GitHub carry the same bytes. A version can be uploaded to PyPI only once: if a release is wrong, withdraw it (see
+above) and release the next patch version.

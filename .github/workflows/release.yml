@@ -6,11 +6,18 @@ name: release
 #
 # To rebuild an existing tag: Actions > release > Run workflow, with the tag picked under "Use workflow from".
 # PyPI: the pypi job runs once the repository variable PYPI_PUBLISH is "true"; docs/releasing.md has the one-time
-# setup on pypi.org (trusted publishing, so no token is stored here).
+# setup on pypi.org (trusted publishing, so no token is stored here). It uploads the files of the GitHub release, so
+# PyPI and GitHub carry the same bytes. To put an existing release on PyPI without rebuilding it, run the workflow
+# from main with its tag (say v0.5.0) in "pypi_tag".
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      pypi_tag:
+        description: "Only upload the existing GitHub release with this tag to PyPI (no rebuild); empty to rebuild"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -20,7 +27,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !inputs.pypi_tag
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,16 +115,23 @@ jobs:
 
   pypi:
     needs: github-release
-    if: vars.PYPI_PUBLISH == 'true'
+    if: >-
+      !cancelled() && vars.PYPI_PUBLISH == 'true' &&
+      (needs.github-release.result == 'success' || inputs.pypi_tag)
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release
-          path: out/
+      - name: The files of the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.pypi_tag || github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out/dist
+          cd out/dist && sha256sum -c SHA256SUMS && mv SHA256SUMS .. && ls -l
+          test "$(ls | wc -l)" = 6
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: out/dist/
