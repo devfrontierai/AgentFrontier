@@ -25,7 +25,7 @@ _DIALECTS = {"postgresql": "postgres", "postgres": "postgres", "cockroachdb": "p
              "alloydb": "postgres", "greenplum": "postgres", "redshift": "redshift", "mysql": "mysql",
              "mariadb": "mysql", "aurora-mysql": "mysql", "sqlite": "sqlite", "oracle": "oracle",
              "oracle-autonomous": "oracle", "sqlserver": "tsql", "azure-sql": "tsql", "snowflake": "snowflake",
-             "bigquery": "bigquery", "databricks": "databricks", "duckdb": "duckdb", "trino": "trino"}
+             "bigquery": "bigquery", "databricks": "databricks", "databricks_sql": "databricks", "duckdb": "duckdb", "trino": "trino"}
 
 _WRITES = tuple(getattr(exp, n) for n in ("Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter", "Command",
                                            "TruncateTable", "Grant", "Copy", "Set") if hasattr(exp, n))

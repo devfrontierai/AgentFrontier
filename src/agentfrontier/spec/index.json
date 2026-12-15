@@ -23,6 +23,7 @@
     "http/slack.json",
     "http/unity_catalog.json",
     "http/weaviate.json",
+    "sql/databricks_sql.json",
     "sql/mysql.json",
     "sql/oracle.json",
     "sql/postgresql.json",

@@ -33,7 +33,8 @@ log = logging.getLogger("agentfrontier.sql")
 ESCALATE_SECONDS = 5.0
 
 _EXTRAS = {"psycopg": "postgres", "psycopg2": "postgres", "pymysql": "mysql", "oracledb": "oracle",
-           "snowflake.connector": "snowflake", "pymssql": "sqlserver"}
+           "snowflake.connector": "snowflake", "pymssql": "sqlserver",
+           "databricks.sql": "databricks"}
 
 
 def _family(module_name: str) -> str:

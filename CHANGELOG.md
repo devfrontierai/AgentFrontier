@@ -5,6 +5,10 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+* **Databricks SQL** (spec-v1.10.0): the `databricks_sql` definition reads Databricks through a SQL warehouse with
+  `databricks-sql-connector` (new extra `databricks`): keys, tags, grants, view definitions, ad hoc queries and
+  samples, plus lineage and usage from system tables when readable. `agentfrontier-capabilities` maps the
+  `databricks_sql` source type to sqlglot's `databricks` dialect.
 * **PyPI.** `agentfrontier` 0.5.0, `agentfrontier-capabilities` 0.1.0 and `agentfrontier-synth` 0.1.0 are on PyPI,
   and every release from now on goes there too. The `pypi` job uploads the GitHub release's own files after
   checking them against `SHA256SUMS`, and a run from `main` with `pypi_tag` uploads an existing release
