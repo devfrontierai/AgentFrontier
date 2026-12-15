@@ -1,0 +1,66 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Bearer om-bot-token"
+    }
+  },
+  "routes": [
+    {
+      "path": "/api/v1/system/version",
+      "body": "responses/version.json"
+    },
+    {
+      "path": "/api/v1/databases",
+      "query": {
+        "after": "YWZ0ZXItMQ=="
+      },
+      "body": "responses/databases-2.json"
+    },
+    {
+      "path": "/api/v1/databases",
+      "query": {
+        "after": null
+      },
+      "body": "responses/databases-1.json"
+    },
+    {
+      "path": "/api/v1/databaseSchemas",
+      "query": {
+        "database": "mysql_prod.shop",
+        "after": null
+      },
+      "body": "responses/schemas-shop.json"
+    },
+    {
+      "path": "/api/v1/tables",
+      "query": {
+        "databaseSchema": "mysql_prod.shop.sales",
+        "fields": "columns,tags"
+      },
+      "body": "responses/tables-sales-tags.json"
+    },
+    {
+      "path": "/api/v1/tables",
+      "query": {
+        "databaseSchema": "mysql_prod.shop.sales",
+        "fields": "tags"
+      },
+      "body": "responses/tables-sales-tags.json"
+    },
+    {
+      "path": "/api/v1/tables",
+      "query": {
+        "databaseSchema": "mysql_prod.shop.sales",
+        "fields": null
+      },
+      "body": "responses/tables-sales-tags.json"
+    },
+    {
+      "path": "/api/v1/tables",
+      "query": {
+        "databaseSchema": "mysql_prod.shop.archive"
+      },
+      "body": "responses/tables-empty.json"
+    }
+  ]
+}

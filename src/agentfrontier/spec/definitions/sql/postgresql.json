@@ -417,6 +417,23 @@
         "order by c.relname, pol.polname"
       ]
     },
+    "tags": {
+      "entity": "tag",
+      "scope": "schema",
+      "description": "Security labels (SECURITY LABEL FOR <provider> ON TABLE | COLUMN ...), e.g. postgresql_anonymizer's masking rules: the provider is the tag name, the label its value. Empty unless a label provider is loaded.",
+      "onError": "warn",
+      "sql": [
+        "select l.provider as name, l.label as value,",
+        "       case when l.objsubid = 0 then 'table' else 'column' end as object_type,",
+        "       c.relname as dataset, a.attname as field",
+        "from pg_seclabel l",
+        "join pg_class c on c.oid = l.objoid and l.classoid = 'pg_class'::regclass",
+        "join pg_namespace n on n.oid = c.relnamespace",
+        "left join pg_attribute a on a.attrelid = c.oid and a.attnum = l.objsubid and l.objsubid > 0",
+        "where n.nspname = {{schema}}",
+        "order by 4, 5, 1"
+      ]
+    },
     "statistics": {
       "entity": "statistic",
       "scope": "datasets",

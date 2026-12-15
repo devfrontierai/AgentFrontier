@@ -1,0 +1,20 @@
+{
+  "data": [
+    {
+      "id": "3c1c",
+      "name": "shop",
+      "fullyQualifiedName": "mysql_prod.shop",
+      "serviceType": "Mysql",
+      "description": "The web shop",
+      "service": {
+        "id": "11aa",
+        "type": "databaseService",
+        "name": "mysql_prod"
+      }
+    }
+  ],
+  "paging": {
+    "before": "YmVmb3JlLTE=",
+    "total": 2
+  }
+}

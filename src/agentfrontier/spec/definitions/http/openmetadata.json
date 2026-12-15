@@ -236,6 +236,76 @@
         "constraint": "constraint"
       },
       "extras": "drop"
+    },
+    "tags": {
+      "entity": "tag",
+      "scope": "schema",
+      "description": "Tags and glossary terms on columns; the tag is named by its full name (PII.Sensitive, Tier.Tier1).",
+      "onError": "warn",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.paging.after",
+        "size": 100
+      },
+      "request": {
+        "path": "/api/v1/tables",
+        "query": {
+          "databaseSchema": "{{database}}.{{schema}}",
+          "fields": "columns,tags",
+          "limit": "{{limit}}",
+          "after": "{{cursor}}"
+        }
+      },
+      "records": {
+        "path": "$.data[*]",
+        "each": {
+          "path": "$.columns[*]",
+          "each": "$.tags[*]",
+          "parent": {
+            "field": "name"
+          }
+        },
+        "parent": {
+          "dataset": "name"
+        }
+      },
+      "fields": {
+        "name": "tagFQN",
+        "objectType": {"value": "column"}
+      },
+      "extras": "drop"
+    },
+    "table_tags": {
+      "entity": "tag",
+      "scope": "schema",
+      "description": "Tags and glossary terms on tables and views.",
+      "onError": "warn",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.paging.after",
+        "size": 100
+      },
+      "request": {
+        "path": "/api/v1/tables",
+        "query": {
+          "databaseSchema": "{{database}}.{{schema}}",
+          "fields": "tags",
+          "limit": "{{limit}}",
+          "after": "{{cursor}}"
+        }
+      },
+      "records": {
+        "path": "$.data[*]",
+        "each": "$.tags[*]",
+        "parent": {
+          "dataset": "name"
+        }
+      },
+      "fields": {
+        "name": "tagFQN",
+        "objectType": {"value": "table"}
+      },
+      "extras": "drop"
     }
   }
 }

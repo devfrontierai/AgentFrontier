@@ -1,0 +1,27 @@
+{
+  "description": "HTTP engine on OpenMetadata: tags on columns and tables (governance aspect) through doubly nested records (each inside each, with parents); the tag is named by its full name. Tables without tags give no records.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-openmetadata-tags",
+    "name": "Conformance openmetadata",
+    "type": "openmetadata",
+    "properties": {
+      "baseUrl": "{{baseUrl}}",
+      "databases": [
+        "mysql_prod.shop"
+      ]
+    },
+    "auth": {
+      "method": "token",
+      "token": "om-bot-token"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "governance"
+    ]
+  },
+  "expected": "expected.jsonl"
+}

@@ -5,6 +5,8 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+* **Tags from more sources (spec-v1.11.0):** PostgreSQL security labels, Oracle 23ai annotations, SQL Server
+  sensitivity classifications and OpenMetadata tags arrive as `tag` records in the governance aspect.
 * **Databricks SQL** (spec-v1.10.0): the `databricks_sql` definition reads Databricks through a SQL warehouse with
   `databricks-sql-connector` (new extra `databricks`): keys, tags, grants, view definitions, ad hoc queries and
   samples, plus lineage and usage from system tables when readable. `agentfrontier-capabilities` maps the

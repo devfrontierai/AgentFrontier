@@ -156,6 +156,14 @@ def test_database(t: Target, tmp_path):
             assert policy.string("name") == "gold_only"
             assert policy.string("type") == "row_access"
         assert any("af_reader" in lc(r.string("principal")) for r in s.records("grant", t.shop)), "grants to af_reader"
+        # tags: Oracle 23ai annotations; PostgreSQL security labels (none without a label provider)
+        if t.connection.type == "oracle":
+            tags = {(lc(r.string("dataset")), lc(r.string("field")), lc(r.string("name")), r.string("value"))
+                    for r in s.records("tag", t.shop)}
+            assert {("customers", "email", "pii", "email"), ("customers", "email", "sensitivity", "Confidential"),
+                    ("customers", "name", "pii", "name"), ("customers", None, "domain", "sales")} <= tags, tags
+        elif t.connection.type == "postgresql":
+            assert s.records("tag", t.shop) == []
 
         # data
         products = next(n for n in names if n.lower() == "products")

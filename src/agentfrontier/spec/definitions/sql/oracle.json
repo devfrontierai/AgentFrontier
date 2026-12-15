@@ -220,6 +220,21 @@
         "order by 1, 2"
       ]
     },
+    "tags": {
+      "entity": "tag",
+      "scope": "schema",
+      "when": {"version": ">=23"},
+      "description": "Annotations (Oracle 23ai): ANNOTATIONS (name 'value') on tables, views and their columns, including those a column takes from its domain.",
+      "onError": "warn",
+      "sql": [
+        "select annotation_name as name, annotation_value as value,",
+        "       case when column_name is null then 'table' else 'column' end as object_type,",
+        "       object_name as dataset, column_name as field",
+        "from all_annotations_usage",
+        "where annotation_owner = {{schema}} and object_type in ('TABLE', 'VIEW', 'MATERIALIZED VIEW')",
+        "order by 4, 5, 1"
+      ]
+    },
     "statistics": {
       "entity": "statistic",
       "scope": "datasets",
