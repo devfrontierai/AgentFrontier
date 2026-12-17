@@ -15,23 +15,23 @@ from .governance import GovernedSessionSQL, GovernedSQLResult
 from .incremental import CheckpointStore, FileCheckpointStore, MemoryCheckpointStore
 from .model import (AuthConfig, Category, Column, ConnectionConfig, Page, QueryRequest, QueryResult, Record, Scope,
                     SessionStats, Snapshot, SourceInfo, TestResult)
-from .pipeline import Pipeline, PipelineConfig, RunReport
+from .pipeline import Cancellation, Pipeline, PipelineConfig, RunReport
 from .sdk import AgentFrontier
 from .secrets import AzureKeyVaultSecretResolver, SecretResolver, Secrets
 from .sinks import MemorySink, RunContext, Sink, SinkProvider
 
 SourceSession = EngineSession
 
-__version__ = "0.4.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "AgentDeployer", "AgentFactory", "AgentFrontier", "AgentFrontierError", "AgentPlatform", "AgentResult",
-    "AgentSpec", "AuthConfig", "AuthenticatedIdentity", "AzureKeyVaultSecretResolver", "Category", "CheckpointStore",
-    "Column", "ConnectionConfig", "DefinitionRegistry", "DeployedAgentResource", "DeploymentConfig",
+    "AgentSpec", "AuthConfig", "AuthenticatedIdentity", "AzureKeyVaultSecretResolver", "Cancellation", "Category",
+    "CheckpointStore", "Column", "ConnectionConfig", "DefinitionRegistry", "DeployedAgentResource", "DeploymentConfig",
     "DeploymentResult", "FileCheckpointStore", "FoundryMemoryManager", "InMemoryStore", "LLMConfig", "LLMGateway",
     "MCPAuthConfig", "MCPAuthMode", "MCPAuthenticator", "MemoryCheckpointStore", "EngineSession", "EnvelopeBuilder",
     "Event", "Facts", "Level", "MemorySink", "MultiAgentOrchestrator", "Page", "Pipeline", "PipelineConfig",
-    "QueryRequest", "QueryResult", "Record", "RunContext", "RunReport", "Scope", "SecretResolver", "Secrets", "SessionStats", "Sink",
-    "SinkProvider", "Snapshot", "SourceDefinition", "SourceInfo", "SourceSession", "SQLiteMemoryStore", "TestResult",
-    "VersionRange", "__version__",
+    "QueryRequest", "QueryResult", "Record", "RunContext", "RunReport", "Scope", "SecretResolver", "Secrets", "SessionStats",
+    "Sink", "SinkProvider", "Snapshot", "SourceDefinition", "SourceInfo", "SourceSession", "SQLiteMemoryStore",
+    "TestResult", "VersionRange", "__version__",
 ]

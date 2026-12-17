@@ -1,0 +1,198 @@
+{
+  "specVersion": "1",
+  "id": "neo4j",
+  "name": "Neo4j",
+  "protocol": "http",
+  "category": "knowledge_graph",
+  "status": "experimental",
+  "description": "A Neo4j graph database (5.19 or later, including the 2025 and 2026 calendar versions) through its Query API v2, schema only: every node label is a dataset of type node_label and every relationship type a dataset of type relationship_type, and the properties db.schema.nodeTypeProperties() and db.schema.relTypeProperties() report for them are fields, with their types (several when the property's type varies) and nullable unless every node or relationship has the property. Those two procedures sample the graph, so a rare property may be missed. Node and relationship counts and the data itself are not read; every statement is a read-only schema procedure. Run against a local Neo4j 2026.09 Enterprise; the conformance case replays responses recorded there.",
+  "properties": [
+    {
+      "key": "baseUrl",
+      "label": "HTTP URL",
+      "type": "string",
+      "required": true,
+      "default": "http://localhost:7474"
+    },
+    {
+      "key": "database",
+      "label": "Database",
+      "type": "string",
+      "required": true,
+      "default": "neo4j"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "60"
+    }
+  ],
+  "auth": [
+    "username_password",
+    "token"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{baseUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "errorPath": "$.errors[0]",
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 500
+      },
+      "auth": {
+        "username_password": {
+          "basic": {
+            "username": "{{auth.username}}",
+            "password": "{{auth.password}}"
+          }
+        },
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        }
+      }
+    }
+  },
+  "version": {
+    "request": {
+      "path": "/"
+    },
+    "fields": {
+      "version": "neo4j_version"
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "method": "POST",
+        "path": "/db/{{database|url}}/query/v2",
+        "body": {
+          "statement": "RETURN 1 AS ok"
+        }
+      },
+      "fields": {
+        "ok": "$.data.values[0][0]"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": "/"
+      },
+      "fields": {
+        "product": {
+          "value": "Neo4j"
+        },
+        "version": "neo4j_version",
+        "edition": "neo4j_edition",
+        "queryApiVersions": "query_api_versions"
+      },
+      "extras": "drop"
+    },
+    "labels": {
+      "entity": "dataset",
+      "request": {
+        "method": "POST",
+        "path": "/db/{{database|url}}/query/v2",
+        "body": {
+          "statement": "CALL db.labels() YIELD label RETURN {name: label} AS r ORDER BY label"
+        }
+      },
+      "records": "$.data.values[*][0]",
+      "fields": {
+        "name": "name"
+      },
+      "set": {
+        "type": "node_label"
+      },
+      "extras": "drop"
+    },
+    "relationshipTypes": {
+      "entity": "dataset",
+      "request": {
+        "method": "POST",
+        "path": "/db/{{database|url}}/query/v2",
+        "body": {
+          "statement": "CALL db.relationshipTypes() YIELD relationshipType RETURN {name: relationshipType} AS r ORDER BY relationshipType"
+        }
+      },
+      "records": "$.data.values[*][0]",
+      "fields": {
+        "name": "name"
+      },
+      "set": {
+        "type": "relationship_type"
+      },
+      "extras": "drop"
+    },
+    "nodeProperties": {
+      "entity": "field",
+      "request": {
+        "method": "POST",
+        "path": "/db/{{database|url}}/query/v2",
+        "body": {
+          "statement": "CALL db.schema.nodeTypeProperties() YIELD nodeLabels, propertyName, propertyTypes, mandatory WITH nodeLabels, propertyName, propertyTypes, mandatory WHERE propertyName IS NOT NULL UNWIND nodeLabels AS label UNWIND propertyTypes AS t WITH label, propertyName, collect(DISTINCT replace(t, ' NOT NULL', '')) AS types, collect(mandatory) AS m RETURN {dataset: label, name: propertyName, types: types, mandatory: all(x IN m WHERE x)} AS r ORDER BY label, propertyName"
+        }
+      },
+      "records": "$.data.values[*][0]",
+      "fields": {
+        "dataset": "dataset",
+        "name": "name",
+        "dataType": "types",
+        "nullable": {
+          "from": "mandatory",
+          "values": {
+            "true": false
+          },
+          "else": true
+        }
+      },
+      "set": {
+        "kind": "node_property"
+      },
+      "extras": "drop"
+    },
+    "relationshipProperties": {
+      "entity": "field",
+      "request": {
+        "method": "POST",
+        "path": "/db/{{database|url}}/query/v2",
+        "body": {
+          "statement": "CALL db.schema.relTypeProperties() YIELD relType, propertyName, propertyTypes, mandatory WITH relType, propertyName, propertyTypes, mandatory WHERE propertyName IS NOT NULL UNWIND propertyTypes AS t WITH substring(relType, 2, size(relType) - 3) AS type, propertyName, collect(DISTINCT replace(t, ' NOT NULL', '')) AS types, collect(mandatory) AS m RETURN {dataset: type, name: propertyName, types: types, mandatory: all(x IN m WHERE x)} AS r ORDER BY type, propertyName"
+        }
+      },
+      "records": "$.data.values[*][0]",
+      "fields": {
+        "dataset": "dataset",
+        "name": "name",
+        "dataType": "types",
+        "nullable": {
+          "from": "mandatory",
+          "values": {
+            "true": false
+          },
+          "else": true
+        }
+      },
+      "set": {
+        "kind": "relationship_property"
+      },
+      "extras": "drop"
+    }
+  }
+}

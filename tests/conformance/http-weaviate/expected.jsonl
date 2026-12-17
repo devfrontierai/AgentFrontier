@@ -1,0 +1,8 @@
+{"banner":"1.25.4","definition":"weaviate","entity":"source","name":"Conformance weaviate","product":"Weaviate","properties":{"hostname":"http://[::]:8080"},"source":"conf-weaviate","version":"1.25.4"}
+{"comment":"Headline","dataType":"text","dataset":"Article","entity":"field","name":"title","properties":{"indexFilterable":true,"indexSearchable":true,"tokenization":"word"},"source":"conf-weaviate"}
+{"comment":"News articles","entity":"dataset","name":"Article","properties":{"distance":"cosine","multiTenancy":false,"replicationFactor":1,"vectorIndexType":"hnsw","vectorizer":"text2vec-openai"},"source":"conf-weaviate","type":"collection"}
+{"comment":"Who wrote it","dataType":"Author","dataset":"Article","entity":"field","name":"author","source":"conf-weaviate"}
+{"dataType":"int","dataset":"Article","entity":"field","name":"wordCount","properties":{"indexFilterable":true,"indexSearchable":false},"source":"conf-weaviate"}
+{"dataType":"text","dataset":"Author","entity":"field","name":"name","properties":{"indexFilterable":true,"indexSearchable":true,"tokenization":"word"},"source":"conf-weaviate"}
+{"dataType":"text[]","dataset":"Article","entity":"field","name":"tags","properties":{"indexFilterable":true,"indexSearchable":true,"tokenization":"field"},"source":"conf-weaviate"}
+{"entity":"dataset","name":"Author","properties":{"distance":"dot","multiTenancy":true,"replicationFactor":1,"vectorIndexType":"hnsw","vectorizer":"none"},"source":"conf-weaviate","type":"collection"}

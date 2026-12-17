@@ -1,0 +1,35 @@
+{
+  "data": {
+    "fields": [
+      "r"
+    ],
+    "values": [
+      [
+        {
+          "name": "FOREIGN_KEY"
+        }
+      ],
+      [
+        {
+          "name": "HAS_COLUMN"
+        }
+      ],
+      [
+        {
+          "name": "HAS_TABLE"
+        }
+      ],
+      [
+        {
+          "name": "REFERENCES"
+        }
+      ]
+    ]
+  },
+  "queryType": "r",
+  "resultAvailableAfter": 11,
+  "resultConsumedAfter": 23,
+  "bookmarks": [
+    "FB:kcwQI7s7CgSHRUiPYwx9xoWJlMkEzJA="
+  ]
+}

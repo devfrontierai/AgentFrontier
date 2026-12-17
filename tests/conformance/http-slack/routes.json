@@ -1,0 +1,31 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Bearer xoxb-test-token"
+    }
+  },
+  "routes": [
+    {
+      "path": "/auth.test",
+      "body": "responses/auth-test.json"
+    },
+    {
+      "path": "/conversations.list",
+      "query": {
+        "types": "public_channel",
+        "exclude_archived": "true",
+        "cursor": "dGVhbTpDMDYxRkE1UEI="
+      },
+      "body": "responses/conversations-2.json"
+    },
+    {
+      "path": "/conversations.list",
+      "query": {
+        "types": "public_channel",
+        "exclude_archived": "true",
+        "cursor": null
+      },
+      "body": "responses/conversations-1.json"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "description": "HTTP engine on OpenMetadata with a bot token: databases paged with the after cursor and a selection of them, schemas per database, tables per schema with their types mapped, and columns from a schema-scoped listing through nested records (each, parent). An empty schema has no tables.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-openmetadata",
+    "name": "Conformance openmetadata",
+    "type": "openmetadata",
+    "properties": {
+      "baseUrl": "{{baseUrl}}",
+      "databases": [
+        "mysql_prod.shop"
+      ]
+    },
+    "auth": {
+      "method": "token",
+      "token": "om-bot-token"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

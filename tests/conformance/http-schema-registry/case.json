@@ -1,0 +1,29 @@
+{
+  "description": "HTTP engine on Confluent Schema Registry with basic auth: subjects (a JSON array of strings) as datasets, the fields of each subject's latest Avro schema as fields, with unions, defaults and docs. A primitive key schema has no fields.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-schema-registry",
+    "name": "Conformance confluent_schema_registry",
+    "type": "confluent_schema_registry",
+    "properties": {
+      "baseUrl": "{{baseUrl}}"
+    },
+    "auth": {
+      "method": "username_password",
+      "username": "SRKEY123",
+      "password": "sr-secret"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

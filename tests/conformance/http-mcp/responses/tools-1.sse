@@ -1,0 +1,9 @@
+event: message
+data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"listing tools"}}
+
+: keep-alive
+
+event: message
+id: 2
+data: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_issues","title":"Search issues","description":"Searches issues by text and state.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"Text to look for"},"state":{"type":"string","enum":["open","closed"],"default":"open"},"limit":{"type":"integer","description":"Most results to return","default":20}},"required":["query"]},"annotations":{"readOnlyHint":true,"openWorldHint":true}},{"name":"create_issue","description":"Opens a new issue.","inputSchema":{"type":"object","properties":{"title":{"type":"string"},"labels":{"type":"array","items":{"type":"string"}}},"required":["title"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false}}],"nextCursor":"page-2"}}
+

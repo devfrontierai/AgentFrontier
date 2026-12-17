@@ -483,6 +483,11 @@ class EngineSession:
         with self._lock:
             return list(self._warnings)
 
+    def interrupt(self) -> None:
+        """Stops the statement in flight, from another thread (the one thread-safe call): the operation running it
+        fails. Used to cancel a pipeline run."""
+        self._proto.interrupt()
+
     def close(self) -> None:
         try:
             self._proto.close()

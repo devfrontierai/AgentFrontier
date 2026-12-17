@@ -1,0 +1,28 @@
+{
+  "description": "HTTP engine on an OpenAPI 3.0 document read from a URL with a bearer token: operations (method and path) as endpoint datasets with their parameters as fields, schemas as datasets with their properties as fields. Nested records (each, parent) over path items, methods and parameters; $ref parameters and properties named by their target.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-openapi",
+    "name": "Conformance openapi",
+    "type": "openapi",
+    "properties": {
+      "documentUrl": "{{baseUrl}}/openapi.json"
+    },
+    "auth": {
+      "method": "token",
+      "token": "test-token"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

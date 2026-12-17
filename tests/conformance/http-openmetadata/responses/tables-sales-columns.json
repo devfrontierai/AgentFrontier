@@ -1,0 +1,153 @@
+{
+  "data": [
+    {
+      "id": "a1f0c2d3-0000-4000-8000-000000000001",
+      "name": "orders",
+      "fullyQualifiedName": "mysql_prod.shop.sales.orders",
+      "tableType": "Regular",
+      "updatedAt": 1733040000000,
+      "version": 0.3,
+      "deleted": false,
+      "databaseSchema": {
+        "id": "5e0c",
+        "type": "databaseSchema",
+        "name": "sales",
+        "fullyQualifiedName": "mysql_prod.shop.sales"
+      },
+      "database": {
+        "id": "3c1b",
+        "type": "database",
+        "name": "shop",
+        "fullyQualifiedName": "mysql_prod.shop"
+      },
+      "service": {
+        "id": "11aa",
+        "type": "databaseService",
+        "name": "mysql_prod"
+      },
+      "serviceType": "Mysql",
+      "description": "Orders placed in the shop",
+      "columns": [
+        {
+          "name": "order_id",
+          "dataType": "BIGINT",
+          "dataTypeDisplay": "bigint",
+          "constraint": "PRIMARY_KEY",
+          "ordinalPosition": 1,
+          "description": "Order number"
+        },
+        {
+          "name": "customer_id",
+          "dataType": "BIGINT",
+          "dataTypeDisplay": "bigint",
+          "constraint": "NOT_NULL",
+          "ordinalPosition": 2
+        },
+        {
+          "name": "status",
+          "dataType": "VARCHAR",
+          "dataLength": 20,
+          "dataTypeDisplay": "varchar(20)",
+          "constraint": "NULL",
+          "ordinalPosition": 3
+        },
+        {
+          "name": "placed_at",
+          "dataType": "TIMESTAMP",
+          "dataTypeDisplay": "timestamp",
+          "ordinalPosition": 4
+        }
+      ]
+    },
+    {
+      "id": "a1f0c2d3-0000-4000-8000-000000000002",
+      "name": "customers",
+      "fullyQualifiedName": "mysql_prod.shop.sales.customers",
+      "tableType": "Regular",
+      "updatedAt": 1733043600000,
+      "version": 0.3,
+      "deleted": false,
+      "databaseSchema": {
+        "id": "5e0c",
+        "type": "databaseSchema",
+        "name": "sales",
+        "fullyQualifiedName": "mysql_prod.shop.sales"
+      },
+      "database": {
+        "id": "3c1b",
+        "type": "database",
+        "name": "shop",
+        "fullyQualifiedName": "mysql_prod.shop"
+      },
+      "service": {
+        "id": "11aa",
+        "type": "databaseService",
+        "name": "mysql_prod"
+      },
+      "serviceType": "Mysql",
+      "columns": [
+        {
+          "name": "id",
+          "dataType": "BIGINT",
+          "dataTypeDisplay": "bigint",
+          "constraint": "PRIMARY_KEY",
+          "ordinalPosition": 1
+        },
+        {
+          "name": "email",
+          "dataType": "VARCHAR",
+          "dataLength": 255,
+          "dataTypeDisplay": "varchar(255)",
+          "constraint": "NULL",
+          "ordinalPosition": 2,
+          "description": "Contact address"
+        }
+      ]
+    },
+    {
+      "id": "a1f0c2d3-0000-4000-8000-000000000003",
+      "name": "order_summary",
+      "fullyQualifiedName": "mysql_prod.shop.sales.order_summary",
+      "tableType": "View",
+      "updatedAt": 1733047200000,
+      "version": 0.3,
+      "deleted": false,
+      "databaseSchema": {
+        "id": "5e0c",
+        "type": "databaseSchema",
+        "name": "sales",
+        "fullyQualifiedName": "mysql_prod.shop.sales"
+      },
+      "database": {
+        "id": "3c1b",
+        "type": "database",
+        "name": "shop",
+        "fullyQualifiedName": "mysql_prod.shop"
+      },
+      "service": {
+        "id": "11aa",
+        "type": "databaseService",
+        "name": "mysql_prod"
+      },
+      "serviceType": "Mysql",
+      "description": "Orders per day",
+      "columns": [
+        {
+          "name": "day",
+          "dataType": "DATE",
+          "dataTypeDisplay": "date",
+          "ordinalPosition": 1
+        },
+        {
+          "name": "orders",
+          "dataType": "BIGINT",
+          "dataTypeDisplay": "bigint",
+          "ordinalPosition": 2
+        }
+      ]
+    }
+  ],
+  "paging": {
+    "total": 3
+  }
+}

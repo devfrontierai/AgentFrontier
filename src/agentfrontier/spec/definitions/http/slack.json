@@ -1,0 +1,134 @@
+{
+  "specVersion": "1",
+  "id": "slack",
+  "name": "Slack",
+  "protocol": "http",
+  "category": "messaging",
+  "status": "experimental",
+  "description": "A Slack workspace through the Web API, metadata only: every conversation the token can list (conversations.list, cursor paging) is a dataset of type channel, with its purpose as comment, topic, member count, privacy and archive state. Messages, files and members are not read. Public channels need the channels:read scope; private channels (channelTypes private_channel) need groups:read and list only those the token's user or bot is in. Slack answers errors with HTTP 200 and ok: false; the definition reads its error field, so a bad token fails. Exercised against recorded responses; not yet run against a live workspace.",
+  "properties": [
+    {
+      "key": "baseUrl",
+      "label": "Web API URL",
+      "type": "string",
+      "default": "https://slack.com/api"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "options": [
+    {
+      "key": "channelTypes",
+      "label": "Conversation types",
+      "type": "string",
+      "default": "public_channel",
+      "help": "Comma-separated: public_channel, private_channel."
+    },
+    {
+      "key": "excludeArchived",
+      "label": "Leave out archived channels",
+      "type": "boolean",
+      "default": "true"
+    }
+  ],
+  "auth": [
+    "token"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{baseUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "errorPath": "$.error",
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          503
+        ],
+        "backoffMs": 1000
+      },
+      "auth": {
+        "token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.token}}"
+          }
+        }
+      }
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "path": "/auth.test"
+      },
+      "fields": {
+        "team": "team",
+        "user": "user",
+        "url": "url"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": "/auth.test"
+      },
+      "fields": {
+        "product": {
+          "value": "Slack"
+        },
+        "comment": "team",
+        "login": "user",
+        "url": "url",
+        "teamId": "team_id",
+        "enterpriseId": "enterprise_id"
+      },
+      "extras": "drop"
+    },
+    "datasets": {
+      "entity": "dataset",
+      "paging": {
+        "mode": "cursor",
+        "next": "$.response_metadata.next_cursor",
+        "size": 200
+      },
+      "request": {
+        "path": "/conversations.list",
+        "query": {
+          "types": "{{options.channelTypes}}",
+          "exclude_archived": "{{options.excludeArchived}}",
+          "limit": "{{limit}}",
+          "cursor": "{{cursor}}"
+        }
+      },
+      "records": "$.channels[*]",
+      "fields": {
+        "name": "name",
+        "comment": "$.purpose.value",
+        "createdAt": {
+          "template": "{{created|mul:1000|epochMs}}"
+        },
+        "channelId": "id",
+        "topic": "$.topic.value",
+        "members": "num_members",
+        "isPrivate": "is_private",
+        "isArchived": "is_archived",
+        "isShared": "is_shared",
+        "creator": "creator"
+      },
+      "set": {
+        "type": "channel"
+      },
+      "extras": "drop"
+    }
+  }
+}

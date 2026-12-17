@@ -1,0 +1,32 @@
+{"banner":"2026.09.0","definition":"neo4j","entity":"source","name":"Conformance neo4j","product":"Neo4j","properties":{"edition":"enterprise","queryApiVersions":["2.0"]},"source":"conf-neo4j","version":"2026.09.0"}
+{"dataType":"BOOLEAN","dataset":"Column","entity":"field","name":"generated","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"INTEGER","dataset":"DataSource","entity":"field","name":"columnCount","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"INTEGER","dataset":"DataSource","entity":"field","name":"databaseCount","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"INTEGER","dataset":"DataSource","entity":"field","name":"foreignKeyCount","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"INTEGER","dataset":"Table","entity":"field","name":"columnCount","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"LIST<NOTHING>,LIST<STRING>","dataset":"Table","entity":"field","name":"indexes","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"LIST<STRING>","dataset":"FOREIGN_KEY","entity":"field","name":"columns","nullable":false,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"LIST<STRING>","dataset":"FOREIGN_KEY","entity":"field","name":"refColumns","nullable":false,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"LIST<STRING>","dataset":"REFERENCES","entity":"field","name":"columns","nullable":true,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"LIST<STRING>","dataset":"REFERENCES","entity":"field","name":"refColumns","nullable":true,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Column","entity":"field","name":"comment","nullable":true,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Column","entity":"field","name":"dataType","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Column","entity":"field","name":"database","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Column","entity":"field","name":"defaultValue","nullable":true,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"DataSource","entity":"field","name":"definition","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"FOREIGN_KEY","entity":"field","name":"lastSeenRun","nullable":false,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"FOREIGN_KEY","entity":"field","name":"name","nullable":false,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"REFERENCES","entity":"field","name":"constraint","nullable":true,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"REFERENCES","entity":"field","name":"lastSeenRun","nullable":true,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"REFERENCES","entity":"field","name":"name","nullable":true,"properties":{"kind":"relationship_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Table","entity":"field","name":"comment","nullable":true,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Table","entity":"field","name":"database","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"STRING","dataset":"Table","entity":"field","name":"fqn","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"dataType":"ZONED DATETIME","dataset":"DataSource","entity":"field","name":"lastCrawlAt","nullable":false,"properties":{"kind":"node_property"},"source":"conf-neo4j"}
+{"entity":"dataset","name":"Column","source":"conf-neo4j","type":"node_label"}
+{"entity":"dataset","name":"DataSource","source":"conf-neo4j","type":"node_label"}
+{"entity":"dataset","name":"FOREIGN_KEY","source":"conf-neo4j","type":"relationship_type"}
+{"entity":"dataset","name":"HAS_COLUMN","source":"conf-neo4j","type":"relationship_type"}
+{"entity":"dataset","name":"HAS_TABLE","source":"conf-neo4j","type":"relationship_type"}
+{"entity":"dataset","name":"REFERENCES","source":"conf-neo4j","type":"relationship_type"}
+{"entity":"dataset","name":"Table","source":"conf-neo4j","type":"node_label"}

@@ -1,0 +1,27 @@
+{
+  "description": "HTTP engine on Prometheus without auth: metric metadata (an object keyed by metric name, read with entries) as datasets, the label names of each metric's series as fields with __name__ filtered out, a query parameter named match[] and the version from build info. A histogram has no series under its base name.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-prometheus",
+    "name": "Conformance prometheus",
+    "type": "prometheus",
+    "properties": {
+      "baseUrl": "{{baseUrl}}"
+    },
+    "auth": {
+      "method": "none"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

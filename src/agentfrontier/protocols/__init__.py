@@ -80,6 +80,10 @@ class ProtocolSession:
     def query(self, request: QueryRequest) -> QueryResult:
         raise AgentFrontierError.unsupported("this source does not run ad hoc queries")
 
+    def interrupt(self) -> None:
+        """Called from another thread: stops the statement or request in flight, where the protocol can, so the call
+        running it fails. Does nothing when nothing runs."""
+
     def close(self) -> None:
         pass
 

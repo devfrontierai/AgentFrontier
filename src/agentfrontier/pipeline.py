@@ -241,6 +241,53 @@ class RunReport:
     to_dict = to_map
 
 
+class Cancellation:
+    """Cancels a pipeline run from another thread: pass it to ``run`` and call ``cancel()``. The run stops between
+    steps, interrupts the statements in flight (where the driver can) and ends ``CANCELLED``; an incremental run does
+    not commit its checkpoint. One instance cancels one run."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cancelled = False
+        self._hooks: dict[int, Callable[[], None]] = {}
+        self._next = 0
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._cancelled:
+                return
+            self._cancelled = True
+            hooks = list(self._hooks.values())
+        for h in hooks:
+            try:
+                h()
+            except Exception as e:  # noqa: BLE001 - interrupting is best effort
+                log.debug("cancel hook failed: %s", e)
+
+    def on_cancel(self, hook: Callable[[], None]) -> Callable[[], None]:
+        """Calls ``hook`` on cancel (at once if already cancelled); returns the function that removes it."""
+        with self._lock:
+            if not self._cancelled:
+                key = self._next
+                self._next += 1
+                self._hooks[key] = hook
+
+                def remove() -> None:
+                    with self._lock:
+                        self._hooks.pop(key, None)
+                return remove
+        hook()
+        return lambda: None
+
+
+class _Cancelled(Exception):
+    """Unwinds a cancelled run."""
+
+
 class _SkipRun(Exception):
     """Internal: nothing to run because the sinks could not be created."""
 
@@ -287,10 +334,12 @@ class _Tracer:
 
 
 class Pipeline:
-    def __init__(self, sdk: "AgentFrontier", config: PipelineConfig, listener: RunListener | None = None):
+    def __init__(self, sdk: "AgentFrontier", config: PipelineConfig, listener: RunListener | None = None,
+                 cancellation: Cancellation | None = None):
         self.sdk = sdk
         self.config = config
         self.listener = listener
+        self._cancel = cancellation if cancellation is not None else Cancellation()
         self._lock = threading.Lock()
         self._counts: dict[str, int] = {}
         self._errors: list[str] = []
@@ -342,6 +391,7 @@ class Pipeline:
             with self._tracer.span("agentfrontier.run", {"agentfrontier.pipeline": self.config.name,
                                                          "agentfrontier.source": connection.id}), \
                     self.sdk.open(connection) as main:
+                unhook = self._cancel.on_cancel(main.interrupt)
                 definition = main.definition.id
                 version = main.info.version
                 variant = main.info.variant
@@ -384,19 +434,27 @@ class Pipeline:
                     self._add_warning(w)
                 with self._lock:
                     self._load = self._load.plus(main.stats.snapshot())
+                self._check()
                 if self._inc is not None:
                     self._tombstones()
-        except _SkipRun:
+                unhook()
+        except (_SkipRun, _Cancelled):
             pass
         except AgentFrontierError as e:
-            self._add_error(e.message)
-            log.warning("pipeline %s failed: %s", self.config.name, e.message)
+            if not self._cancel.cancelled:  # an interrupted statement is not the run's error
+                self._add_error(e.message)
+                log.warning("pipeline %s failed: %s", self.config.name, e.message)
         except Exception as e:  # noqa: BLE001 - a run always ends with a report
-            self._add_error(root_message(e))
-            log.warning("pipeline %s failed", self.config.name, exc_info=True)
-        status = "SUCCEEDED" if not self._errors else ("PARTIAL" if self._leaves_ok > 0 else "FAILED")
+            if not self._cancel.cancelled:
+                self._add_error(root_message(e))
+                log.warning("pipeline %s failed", self.config.name, exc_info=True)
+        if self._cancel.cancelled:
+            self._add_error("run cancelled")
+            status = "CANCELLED"
+        else:
+            status = "SUCCEEDED" if not self._errors else ("PARTIAL" if self._leaves_ok > 0 else "FAILED")
         finished = _dt.datetime.now(_dt.timezone.utc)
-        if self.config.run_health and self._started:
+        if self.config.run_health and self._started and status != "CANCELLED":  # a person stopped it: no verdict
             try:
                 self._health(status, finished, time.time() - t0, connection.id)
             except Exception as e:  # noqa: BLE001
@@ -431,7 +489,7 @@ class Pipeline:
                 log.debug("sink close failed: %s", e)
         if self._inc is not None and store is not None and checkpoint_key is not None:
             inc_summary["checkpoint"] = "not committed"  # type: ignore[index]
-            if status != "FAILED" and sinks_ok:
+            if status not in ("FAILED", "CANCELLED") and sinks_ok:
                 try:
                     store.save(checkpoint_key, self._inc.checkpoint(run_id))
                     inc_summary["checkpoint"] = "committed"  # type: ignore[index]
@@ -453,6 +511,7 @@ class Pipeline:
             self._cover("containers:" + level.level, scope)
         leaf_level = depth == len(levels) - 1
         for c in containers:
+            self._check()
             child = scope.with_(level.level, c.string("name"))
             self._event("container", {"level": level.level, "name": c.string("name")})
             if not leaf_level:
@@ -463,6 +522,7 @@ class Pipeline:
     def _parallel(self, connection: ConnectionConfig, leaves: list[Scope]) -> None:
         local = threading.local()
         opened: list[EngineSession] = []
+        unhooks: list[Callable[[], None]] = []
         opened_lock = threading.Lock()
 
         def work(leaf: Scope) -> None:
@@ -471,11 +531,13 @@ class Pipeline:
                 try:
                     w = self.sdk.open(connection)
                 except AgentFrontierError as e:
-                    self._add_error(str(leaf) + ": " + e.message)
+                    if not self._cancel.cancelled:
+                        self._add_error(str(leaf) + ": " + e.message)
                     return
                 local.session = w
                 with opened_lock:
                     opened.append(w)
+                    unhooks.append(self._cancel.on_cancel(w.interrupt))
             self._leaf(w, leaf)
 
         try:
@@ -484,9 +546,13 @@ class Pipeline:
                 futures = [pool.submit(work, leaf) for leaf in leaves]
                 for f in futures:
                     f.result()
+        except _Cancelled:
+            raise
         except Exception as e:  # noqa: BLE001
             self._add_error("parallel run: " + root_message(e))
         finally:
+            for u in unhooks:
+                u()
             for w in opened:
                 for x in w.warnings:
                     self._add_warning(x)
@@ -494,7 +560,12 @@ class Pipeline:
                     self._load = self._load.plus(w.stats.snapshot())
                 w.close()
 
+    def _check(self) -> None:
+        if self._cancel.cancelled:
+            raise _Cancelled()
+
     def _leaf(self, s: EngineSession, scope: Scope) -> None:
+        self._check()
         self._event("scope.started", {"scope": str(scope)})
         t0 = time.perf_counter_ns()
         skey = scope_key(scope.as_map())
@@ -513,6 +584,7 @@ class Pipeline:
                 failed: set[str] = set()
                 cursor = None
                 while True:
+                    self._check()
                     page = s.datasets(scope, cursor, self.config.page_size)
                     if metadata:
                         self._emit(page.records, origin=_Origin("datasets", skey))
@@ -549,6 +621,8 @@ class Pipeline:
                 self._leaves_ok += 1
             self._event("scope.finished", {"scope": str(scope), "elapsedMs": (time.perf_counter_ns() - t0) // 1_000_000})
         except Exception as e:  # noqa: BLE001 - one failing scope does not stop the run
+            if isinstance(e, _Cancelled) or self._cancel.cancelled:
+                raise _Cancelled() from None
             msg = str(scope) + ": " + (e.message if isinstance(e, AgentFrontierError) else root_message(e))
             self._add_error(msg)
             self._event("error", {"scope": str(scope), "message": msg})
@@ -583,6 +657,7 @@ class Pipeline:
                 kinds: set[str], classifier: FieldClassifier | None = None) -> bool:
         """Runs one operation behind the policy enforcement point and emits its records. Returns whether it
         completed: ran without an error (also one its ``onError`` turned into a warning) and was not denied."""
+        self._check()
         inc = self._inc
         inc_spec = op.get("incremental") if inc is not None and isinstance(op.get("incremental"), dict) else None
         skey = scope_key(scope.as_map())
@@ -658,6 +733,7 @@ class Pipeline:
     def _sample(self, s: EngineSession, scope: Scope, n: str, classifier: FieldClassifier | None) -> None:
         """Samples one dataset behind the policy enforcement point. Its values are classified before the rows are
         released, so masking sees the labels they produce."""
+        self._check()
         gov = self._gov
         governed = gov is not None and not gov.trivial
         res: dict = {}

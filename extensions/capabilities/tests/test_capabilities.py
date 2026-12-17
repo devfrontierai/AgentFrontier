@@ -46,6 +46,7 @@ RELS = [("sales.orders", ["customer_id"], "sales.customers", ["customer_id"]),
     ("select * from sales.orders", "warnings", None),
     ("select o.order_id from sales.orders o, sales.customers c", "warnings", None),   # a comma join is a cross join
     ("select o.order_id from sales.orders o join sales.customers c", "warnings", None),
+    ("select o.order_id from sales.orders o cross join sales.customers c", "passed", None),   # a deliberate one
 ])
 def test_validate_sql(sql: str, status: str, failing: str | None) -> None:
     r = validate_sql(sql, "postgres", CAT)

@@ -3,7 +3,44 @@
 Versions follow semantic versioning. Each release names the spec tag it implements; see the spec's
 [VERSIONING.md](https://github.com/devfrontierai/agentfrontier-spec/blob/main/VERSIONING.md).
 
-## Unreleased: plan phase 5 slice and phase 6 synth
+## Unreleased
+
+* **Tags from more sources (spec-v1.11.0):** PostgreSQL security labels, Oracle 23ai annotations, SQL Server
+  sensitivity classifications and OpenMetadata tags arrive as `tag` records in the governance aspect.
+* **Databricks SQL** (spec-v1.10.0): the `databricks_sql` definition reads Databricks through a SQL warehouse with
+  `databricks-sql-connector` (new extra `databricks`): keys, tags, grants, view definitions, ad hoc queries and
+  samples, plus lineage and usage from system tables when readable. `agentfrontier-capabilities` maps the
+  `databricks_sql` source type to sqlglot's `databricks` dialect.
+* **PyPI.** `agentfrontier` 0.5.0, `agentfrontier-capabilities` 0.1.0 and `agentfrontier-synth` 0.1.0 are on PyPI,
+  and every release from now on goes there too. The `pypi` job uploads the GitHub release's own files after
+  checking them against `SHA256SUMS`, and a run from `main` with `pypi_tag` uploads an existing release
+  ([docs/releasing.md](docs/releasing.md)).
+
+## 0.5.0 (2026-12-09): plan phase 5 slice and phase 6 synth
+
+Implements **spec-v1.9.0**.
+
+The first published release: it also carries everything listed under 0.4.0, which was never published.
+
+* **Releases.** A version tag `vX.Y.Z` made by `scripts/release.py` publishes a GitHub release with the wheel and
+  sdist of the core and both extensions, `SHA256SUMS` and the changelog section as notes
+  ([docs/releasing.md](docs/releasing.md)). PyPI follows once it is set up.
+* **Fix (`agentfrontier-capabilities`):** `validate_sql` warns again about a bare `JOIN` without `ON` or `USING`.
+  sqlglot 30.28 and later parse it as a `CROSS JOIN`, so the warning had stopped; a written `CROSS JOIN` still
+  passes.
+* **`agentfrontier-capabilities` and `agentfrontier-synth`** need `agentfrontier>=0.5.0` (they use
+  `agentfrontier.provenance`).
+
+* **Cancelling a run.** `af.run(config, listener, cancellation)` with a `Cancellation`: `cancel()` from another
+  thread stops the run between steps and interrupts the statement in flight, and the report is `CANCELLED` (no
+  checkpoint commit, no run-health verdict). `EngineSession.interrupt()` does the interrupting: the driver's cancel
+  (psycopg, oracledb, SQLite, pyodbc) or, on MySQL, `KILL QUERY` from a second connection. MySQL 5.6 ignores
+  `KILL QUERY` while it reads information_schema, so a statement still running 5 s later has its connection killed;
+  the session reconnects. Before, nothing stopped a crawl stuck in one query.
+* **Statement timeouts.** The connection option `statementTimeoutSeconds` sets the timeout of operations that set
+  none (before the definition's `session.timeoutSeconds`). On MySQL the timeout now works everywhere:
+  `max_execution_time` (5.7.8 and later), `max_statement_time` (MariaDB), else a timer as on MySQL 5.6, with the
+  same 5 s escalation. Before, MySQL 5.6 and MariaDB had no timeout at all.
 
 * **Fix (governance):** superuser status now holds only on the source that reported it. Before, a superuser of one
   source passed the native-grant check on every source, and a later principal record of the same name from another
@@ -27,7 +64,7 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
   foreign-key integrity, scenarios and rules; masking and tokenization operators; validation, k-anonymity,
   leakage and distribution checks; CSV, JSON Lines and SQL export with a manifest.
 
-## 0.4.0 (unreleased): plan phase 3
+## 0.4.0 (never published; part of 0.5.0): plan phase 3
 
 Implements **spec-v1.5.0**.
 

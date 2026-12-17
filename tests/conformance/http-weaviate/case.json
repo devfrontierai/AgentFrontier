@@ -1,0 +1,32 @@
+{
+  "description": "HTTP engine on Weaviate with an API key: collections (classes) as datasets, their properties as fields from the same schema response with nested records (each, parent), and a sample of objects' properties.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-weaviate",
+    "name": "Conformance weaviate",
+    "type": "weaviate",
+    "properties": {
+      "baseUrl": "{{baseUrl}}"
+    },
+    "auth": {
+      "method": "api_key",
+      "apiKey": "wv-test-key"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "sample": {
+    "dataset": "Article",
+    "limit": 2
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

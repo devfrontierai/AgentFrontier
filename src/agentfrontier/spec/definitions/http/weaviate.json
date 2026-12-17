@@ -1,0 +1,152 @@
+{
+  "specVersion": "1",
+  "id": "weaviate",
+  "name": "Weaviate",
+  "protocol": "http",
+  "category": "vector",
+  "status": "experimental",
+  "description": "A Weaviate vector database through its REST API: every collection (class) of the schema is a dataset of type collection, with its vectorizer and vector index type, and its properties are fields (data types such as text, int or text[]; a cross-reference reads as the target collection). The whole schema comes from one request. Samples read objects' properties, not their vectors. Multi-tenant collections are listed, but their samples need a tenant and are not read. Exercised against recorded responses; not yet run against a live instance.",
+  "properties": [
+    {
+      "key": "baseUrl",
+      "label": "Weaviate URL",
+      "type": "string",
+      "required": true,
+      "default": "http://localhost:8080"
+    },
+    {
+      "key": "timeoutSeconds",
+      "label": "Request timeout (s)",
+      "type": "integer",
+      "default": "30"
+    }
+  ],
+  "auth": [
+    "none",
+    "api_key",
+    "oauth2_access_token"
+  ],
+  "connection": {
+    "http": {
+      "baseUrl": "{{baseUrl}}",
+      "timeoutSeconds": "{{timeoutSeconds}}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "retry": {
+        "attempts": 3,
+        "on": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "backoffMs": 500
+      },
+      "auth": {
+        "none": {},
+        "api_key": {
+          "headers": {
+            "Authorization": "Bearer {{auth.apiKey}}"
+          }
+        },
+        "oauth2_access_token": {
+          "headers": {
+            "Authorization": "Bearer {{auth.accessToken}}"
+          }
+        }
+      }
+    }
+  },
+  "version": {
+    "request": {
+      "path": "/v1/meta"
+    },
+    "fields": {
+      "version": "version"
+    }
+  },
+  "hierarchy": [],
+  "operations": {
+    "test": {
+      "entity": "source",
+      "request": {
+        "path": "/v1/meta"
+      },
+      "fields": {
+        "version": "version",
+        "hostname": "hostname"
+      },
+      "extras": "drop"
+    },
+    "source": {
+      "entity": "source",
+      "request": {
+        "path": "/v1/meta"
+      },
+      "fields": {
+        "product": {
+          "value": "Weaviate"
+        },
+        "version": "version",
+        "hostname": "hostname"
+      },
+      "extras": "drop"
+    },
+    "datasets": {
+      "entity": "dataset",
+      "request": {
+        "path": "/v1/schema"
+      },
+      "records": "$.classes[*]",
+      "fields": {
+        "name": "class",
+        "comment": "description",
+        "vectorizer": "vectorizer",
+        "vectorIndexType": "vectorIndexType",
+        "distance": "$.vectorIndexConfig.distance",
+        "multiTenancy": "$.multiTenancyConfig.enabled",
+        "replicationFactor": "$.replicationConfig.factor"
+      },
+      "set": {
+        "type": "collection"
+      },
+      "extras": "drop"
+    },
+    "fields": {
+      "entity": "field",
+      "request": {
+        "path": "/v1/schema"
+      },
+      "records": {
+        "path": "$.classes[*]",
+        "each": "$.properties[*]",
+        "parent": {
+          "dataset": "class"
+        }
+      },
+      "fields": {
+        "name": "name",
+        "dataType": "dataType",
+        "comment": "description",
+        "tokenization": "tokenization",
+        "indexFilterable": "indexFilterable",
+        "indexSearchable": "indexSearchable"
+      },
+      "extras": "drop"
+    },
+    "sample": {
+      "entity": "row",
+      "aspect": "data",
+      "scope": "dataset",
+      "request": {
+        "path": "/v1/objects",
+        "query": {
+          "class": "{{dataset}}",
+          "limit": "{{limit}}"
+        }
+      },
+      "records": "$.objects[*].properties"
+    }
+  }
+}

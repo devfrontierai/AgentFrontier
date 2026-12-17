@@ -255,6 +255,42 @@
         "where s.name = {{schema}}"
       ]
     },
+    "tags": {
+      "entity": "tag",
+      "scope": "schema",
+      "when": {"version": ">=15"},
+      "description": "Sensitivity classifications (SQL Server 2019+, Azure SQL): ADD SENSITIVITY CLASSIFICATION gives each column a label, an information type and a rank, as the tags sensitivity_label, information_type and sensitivity_rank. Needs VIEW ANY SENSITIVITY CLASSIFICATION.",
+      "onError": "warn",
+      "sql": [
+        "select t.name, t.value, 'column' as object_type, o.name as dataset, c.name as field",
+        "from sys.sensitivity_classifications sc",
+        "join sys.objects o on o.object_id = sc.major_id",
+        "join sys.schemas s on s.schema_id = o.schema_id",
+        "join sys.columns c on c.object_id = sc.major_id and c.column_id = sc.minor_id",
+        "cross apply (values ('sensitivity_label', cast(sc.label as nvarchar(128))),",
+        "                    ('information_type', cast(sc.information_type as nvarchar(128))),",
+        "                    ('sensitivity_rank', cast(sc.rank_desc as nvarchar(128)))) as t(name, value)",
+        "where s.name = {{schema}} and t.value is not null and t.value <> 'NONE'",
+        "order by 4, 5, 1"
+      ]
+    },
+    "tags_legacy": {
+      "entity": "tag",
+      "scope": "schema",
+      "when": {"version": "<15"},
+      "description": "Before SQL Server 2019, SSMS kept sensitivity classifications as the extended properties sys_sensitivity_label_name and sys_information_type_name.",
+      "onError": "warn",
+      "sql": [
+        "select case ep.name when 'sys_sensitivity_label_name' then 'sensitivity_label' else 'information_type' end as name,",
+        "       cast(ep.value as nvarchar(256)) as value, 'column' as object_type, o.name as dataset, c.name as field",
+        "from sys.extended_properties ep",
+        "join sys.objects o on o.object_id = ep.major_id",
+        "join sys.schemas s on s.schema_id = o.schema_id",
+        "join sys.columns c on c.object_id = ep.major_id and c.column_id = ep.minor_id",
+        "where ep.class = 1 and ep.name in ('sys_sensitivity_label_name', 'sys_information_type_name') and s.name = {{schema}}",
+        "order by 4, 5, 1"
+      ]
+    },
     "sample": {
       "entity": "row",
       "aspect": "data",

@@ -24,18 +24,22 @@ The [examples](../examples/README.md) explain each use case and how to point it 
 
 Requirements: Python 3.10+. The core has **no dependencies**; database drivers are optional extras.
 
-AgentFrontier is not on PyPI yet, so install it from GitHub and pin a tag or commit for reproducible builds:
+Install it from PyPI, pinned to a version:
 
 ```bash
-pip install "agentfrontier @ git+https://github.com/devfrontierai/AgentFrontier.git@main"
-pip install "agentfrontier[postgres] @ git+https://github.com/devfrontierai/AgentFrontier.git@main"
+pip install "agentfrontier==0.5.0"
+pip install "agentfrontier[postgres]==0.5.0"
 ```
 
 In `requirements.txt` or `pyproject.toml`:
 
 ```text
-agentfrontier[postgres,mysql] @ git+https://github.com/devfrontierai/AgentFrontier.git@<tag-or-commit>
+agentfrontier[postgres,mysql]==0.5.0
 ```
+
+Each version is also a [GitHub release](https://github.com/devfrontierai/AgentFrontier/releases) with the same files
+and their checksums. Unreleased work: `agentfrontier @ git+https://github.com/devfrontierai/AgentFrontier.git@main`.
+[releasing.md](releasing.md) explains how releases are made.
 
 Once the package is published, this becomes `pip install "agentfrontier[postgres]"`.
 

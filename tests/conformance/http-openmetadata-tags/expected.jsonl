@@ -1,0 +1,4 @@
+{"database":"mysql_prod.shop","dataset":"customers","entity":"tag","field":"email","name":"PII.Sensitive","objectType":"column","schema":"sales","source":"conf-openmetadata-tags"}
+{"database":"mysql_prod.shop","dataset":"customers","entity":"tag","field":"email","name":"PersonalData.Personal","objectType":"column","schema":"sales","source":"conf-openmetadata-tags"}
+{"database":"mysql_prod.shop","dataset":"customers","entity":"tag","name":"Domain.Sales","objectType":"table","schema":"sales","source":"conf-openmetadata-tags"}
+{"database":"mysql_prod.shop","dataset":"customers","entity":"tag","name":"Tier.Tier1","objectType":"table","schema":"sales","source":"conf-openmetadata-tags"}

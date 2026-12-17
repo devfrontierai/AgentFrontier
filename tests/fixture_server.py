@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import urllib.parse
@@ -41,6 +42,7 @@ class FixtureServer:
         length = int(ex.headers.get("Content-Length") or 0)
         body = ex.rfile.read(length).decode("utf-8") if length else ""
         form = _parse_pairs(body) if body else {}
+        fields = _json_fields(body)
         base = self.base_url
 
         def sub(v: Any) -> str:
@@ -49,7 +51,8 @@ class FixtureServer:
         for r in routes.get("routes") or []:
             if (r.get("method") or "GET").upper() != ex.command.upper() or path != r.get("path"):
                 continue
-            if not _matches(r.get("query"), query, sub) or not _matches(r.get("form"), form, sub):
+            if not (_matches(r.get("query"), query, sub) and _matches(r.get("form"), form, sub)
+                    and _matches(r.get("json"), fields, sub)):
                 continue
             require = r["require"] if "require" in r else routes.get("require")
             if not self._authorised(ex, require):
@@ -106,6 +109,17 @@ def _parse_pairs(raw: str) -> dict[str, str]:
         k = urllib.parse.unquote_plus(part if eq < 0 else part[:eq])
         out[k] = "" if eq < 0 else urllib.parse.unquote_plus(part[eq + 1:])
     return out
+
+
+def _json_fields(body: str) -> dict[str, str]:
+    """The top-level entries of a JSON object body as text (strings as they are, other values as compact JSON)."""
+    try:
+        doc = json.loads(body) if body.strip().startswith("{") else None
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        return {}
+    return {k: v if isinstance(v, str) else json.dumps(v, separators=(",", ":")) for k, v in doc.items()}
 
 
 def _value_matches(want: Any, have: str | None, sub: Any) -> bool:

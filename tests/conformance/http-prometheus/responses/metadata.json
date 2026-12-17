@@ -1,0 +1,26 @@
+{
+  "status": "success",
+  "data": {
+    "http_requests_total": [
+      {
+        "type": "counter",
+        "help": "Total HTTP requests by method and status.",
+        "unit": ""
+      }
+    ],
+    "process_cpu_seconds_total": [
+      {
+        "type": "counter",
+        "help": "Total user and system CPU time spent in seconds.",
+        "unit": "seconds"
+      }
+    ],
+    "http_request_duration_seconds": [
+      {
+        "type": "histogram",
+        "help": "Request latency.",
+        "unit": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "description": "HTTP engine on an MCP server over Streamable HTTP with a bearer token: a handshake (initialize, whose session id header and protocol version are captured and sent on every later request, then notifications/initialized answered with 202 and no body), JSON-RPC POST bodies told apart by their method, tools/list with cursor paging whose first page is an event stream (a notification event, a comment, then the response) and second plain JSON, tools as datasets and their input schema properties as fields through nested records.",
+  "server": {
+    "routes": "routes.json"
+  },
+  "connection": {
+    "id": "conf-mcp",
+    "name": "Conformance mcp",
+    "type": "mcp",
+    "properties": {
+      "url": "{{baseUrl}}/mcp"
+    },
+    "auth": {
+      "method": "token",
+      "token": "mcp-test-token"
+    }
+  },
+  "pipeline": {
+    "aspects": [
+      "metadata"
+    ]
+  },
+  "envelope": {
+    "tenantId": "conformance",
+    "expected": "expected-envelope.jsonl"
+  },
+  "expected": "expected.jsonl"
+}

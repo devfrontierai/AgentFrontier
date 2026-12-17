@@ -1,0 +1,12 @@
+{"comment":"Coupon code, if any","dataType":"null,string","dataset":"orders-value","entity":"field","name":"coupon","source":"conf-schema-registry"}
+{"comment":"Order number","dataType":"string","dataset":"orders-value","entity":"field","name":"order_id","source":"conf-schema-registry"}
+{"dataType":"boolean","dataset":"customers-value","defaultValue":"true","entity":"field","name":"active","source":"conf-schema-registry"}
+{"dataType":"double","dataset":"orders-value","defaultValue":"0.0","entity":"field","name":"amount","source":"conf-schema-registry"}
+{"dataType":"long","dataset":"customers-value","entity":"field","name":"id","source":"conf-schema-registry"}
+{"dataType":"long","dataset":"orders-value","entity":"field","name":"customer_id","source":"conf-schema-registry"}
+{"dataType":"null,string","dataset":"customers-value","entity":"field","name":"email","source":"conf-schema-registry"}
+{"dataType":"string","dataset":"orders-value","defaultValue":"web","entity":"field","name":"channel","properties":{"aliases":["source"]},"source":"conf-schema-registry"}
+{"definition":"confluent_schema_registry","entity":"source","name":"Conformance confluent_schema_registry","product":"Confluent Schema Registry","properties":{"compatibility":"BACKWARD"},"source":"conf-schema-registry"}
+{"entity":"dataset","name":"customers-value","source":"conf-schema-registry","type":"schema"}
+{"entity":"dataset","name":"orders-key","source":"conf-schema-registry","type":"schema"}
+{"entity":"dataset","name":"orders-value","source":"conf-schema-registry","type":"schema"}

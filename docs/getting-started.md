@@ -44,7 +44,8 @@ A connection is a small JSON file. The same file works with the Java edition.
 * Values may be secret references: `${env:NAME}` (environment variable) or `${file:/path}` (file content, trailing
   newline removed). They are resolved when a session opens and never printed.
 * `options` are filters and switches: `include<Level>s` / `exclude<Level>s` (for example `includeSchemas`),
-  `includeDatasets` / `excludeDatasets` (wildcards `*` and `?`), plus whatever the definition declares.
+  `includeDatasets` / `excludeDatasets` (wildcards `*` and `?`), `statementTimeoutSeconds` (SQL: the timeout of
+  every catalog query, default none), plus whatever the definition declares.
 
 Check it without connecting:
 

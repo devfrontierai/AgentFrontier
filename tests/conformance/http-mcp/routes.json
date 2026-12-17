@@ -1,0 +1,64 @@
+{
+  "require": {
+    "headers": {
+      "Authorization": "Bearer mcp-test-token",
+      "Mcp-Session-Id": "sess-7f3a",
+      "MCP-Protocol-Version": "2025-06-18"
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/mcp",
+      "json": {
+        "method": "initialize"
+      },
+      "require": {
+        "headers": {
+          "Authorization": "Bearer mcp-test-token",
+          "Accept": "application/json, text/event-stream"
+        }
+      },
+      "headers": {
+        "Mcp-Session-Id": "sess-7f3a"
+      },
+      "body": "responses/initialize.json"
+    },
+    {
+      "method": "POST",
+      "path": "/mcp",
+      "json": {
+        "method": "notifications/initialized",
+        "id": null
+      },
+      "status": 202
+    },
+    {
+      "method": "POST",
+      "path": "/mcp",
+      "json": {
+        "method": "ping"
+      },
+      "body": "responses/ping.json"
+    },
+    {
+      "method": "POST",
+      "path": "/mcp",
+      "json": {
+        "method": "tools/list",
+        "params": "{}"
+      },
+      "contentType": "text/event-stream",
+      "body": "responses/tools-1.sse"
+    },
+    {
+      "method": "POST",
+      "path": "/mcp",
+      "json": {
+        "method": "tools/list",
+        "params": "{\"cursor\":\"page-2\"}"
+      },
+      "body": "responses/tools-2.json"
+    }
+  ]
+}

@@ -114,6 +114,8 @@ def test_database(t: Target, tmp_path):
         assert types.get("order_totals") == "view"
         assert {"products", "orders", "order_items"} <= set(types), types
         assert "events_2024" not in types, "partitions are skipped by default"
+        view_sql = next((r.string("definition") for r in datasets if lc(r.string("name")) == "order_totals"), None)
+        assert view_sql is not None and "orders" in view_sql.lower(), "view definition " + str(view_sql)
         names = [r.string("name") for r in datasets]
 
         # fields
@@ -154,6 +156,14 @@ def test_database(t: Target, tmp_path):
             assert policy.string("name") == "gold_only"
             assert policy.string("type") == "row_access"
         assert any("af_reader" in lc(r.string("principal")) for r in s.records("grant", t.shop)), "grants to af_reader"
+        # tags: Oracle 23ai annotations; PostgreSQL security labels (none without a label provider)
+        if t.connection.type == "oracle":
+            tags = {(lc(r.string("dataset")), lc(r.string("field")), lc(r.string("name")), r.string("value"))
+                    for r in s.records("tag", t.shop)}
+            assert {("customers", "email", "pii", "email"), ("customers", "email", "sensitivity", "Confidential"),
+                    ("customers", "name", "pii", "name"), ("customers", None, "domain", "sales")} <= tags, tags
+        elif t.connection.type == "postgresql":
+            assert s.records("tag", t.shop) == []
 
         # data
         products = next(n for n in names if n.lower() == "products")

@@ -1,0 +1,10 @@
+{"banner":"2.53.1","definition":"prometheus","entity":"source","name":"Conformance prometheus","product":"Prometheus","properties":{"goVersion":"go1.22.5","revision":"14cfec3f6048b735e08c1e9c64c8d4211d32bab4"},"source":"conf-prometheus","version":"2.53.1"}
+{"comment":"Request latency.","entity":"dataset","name":"http_request_duration_seconds","properties":{"metricType":"histogram","unit":""},"source":"conf-prometheus","type":"metric"}
+{"comment":"Total HTTP requests by method and status.","entity":"dataset","name":"http_requests_total","properties":{"metricType":"counter","unit":""},"source":"conf-prometheus","type":"metric"}
+{"comment":"Total user and system CPU time spent in seconds.","entity":"dataset","name":"process_cpu_seconds_total","properties":{"metricType":"counter","unit":"seconds"},"source":"conf-prometheus","type":"metric"}
+{"dataType":"label","dataset":"http_requests_total","entity":"field","name":"code","source":"conf-prometheus"}
+{"dataType":"label","dataset":"http_requests_total","entity":"field","name":"instance","source":"conf-prometheus"}
+{"dataType":"label","dataset":"http_requests_total","entity":"field","name":"job","source":"conf-prometheus"}
+{"dataType":"label","dataset":"http_requests_total","entity":"field","name":"method","source":"conf-prometheus"}
+{"dataType":"label","dataset":"process_cpu_seconds_total","entity":"field","name":"instance","source":"conf-prometheus"}
+{"dataType":"label","dataset":"process_cpu_seconds_total","entity":"field","name":"job","source":"conf-prometheus"}

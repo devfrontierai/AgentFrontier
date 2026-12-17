@@ -1,0 +1,166 @@
+{
+  "data": {
+    "fields": [
+      "r"
+    ],
+    "values": [
+      [
+        {
+          "name": "comment",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Column",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "dataType",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Column",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "database",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Column",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "defaultValue",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Column",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "generated",
+          "types": [
+            "BOOLEAN"
+          ],
+          "dataset": "Column",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "columnCount",
+          "types": [
+            "INTEGER"
+          ],
+          "dataset": "DataSource",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "databaseCount",
+          "types": [
+            "INTEGER"
+          ],
+          "dataset": "DataSource",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "definition",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "DataSource",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "foreignKeyCount",
+          "types": [
+            "INTEGER"
+          ],
+          "dataset": "DataSource",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "lastCrawlAt",
+          "types": [
+            "ZONED DATETIME"
+          ],
+          "dataset": "DataSource",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "columnCount",
+          "types": [
+            "INTEGER"
+          ],
+          "dataset": "Table",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "comment",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Table",
+          "mandatory": false
+        }
+      ],
+      [
+        {
+          "name": "database",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Table",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "fqn",
+          "types": [
+            "STRING"
+          ],
+          "dataset": "Table",
+          "mandatory": true
+        }
+      ],
+      [
+        {
+          "name": "indexes",
+          "types": [
+            "LIST<NOTHING>",
+            "LIST<STRING>"
+          ],
+          "dataset": "Table",
+          "mandatory": true
+        }
+      ]
+    ]
+  },
+  "queryType": "r",
+  "resultAvailableAfter": 13,
+  "resultConsumedAfter": 1186,
+  "bookmarks": [
+    "FB:kcwQI7s7CgSHRUiPYwx9xoWJlMkEzJA="
+  ]
+}

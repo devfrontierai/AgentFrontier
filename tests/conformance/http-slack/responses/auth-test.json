@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "url": "https://acme-example.slack.com/",
+  "team": "Acme Example",
+  "user": "avero-bot",
+  "team_id": "T012AB3C4",
+  "user_id": "U0BOT1234",
+  "bot_id": "B0BOT5678",
+  "is_enterprise_install": false
+}
