@@ -609,7 +609,11 @@ def test_cli_full_developer_lifecycle_and_sample_dbs(tmp_path: Path, capsys, mon
     mock_conn.cursor.return_value = mock_cur
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = False
-    monkeypatch.setattr("psycopg.connect", lambda *a, **kw: mock_conn)
+    import sys
+    import types
+    fake_psycopg = types.ModuleType("psycopg")
+    fake_psycopg.connect = lambda *a, **kw: mock_conn  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
 
     res = sample_dbs.create_postgres_sample_db(
         "banking-loan",
@@ -666,7 +670,11 @@ def test_generalized_wizard_multi_db_and_visual_architecture(tmp_path: Path, mon
     mock_conn.cursor.return_value = mock_cur
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = False
-    monkeypatch.setattr("psycopg.connect", lambda *a, **kw: mock_conn)
+    import sys
+    import types
+    fake_psycopg = types.ModuleType("psycopg")
+    fake_psycopg.connect = lambda *a, **kw: mock_conn  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
     monkeypatch.setattr(
         "agentfrontier.sdk.AgentFrontier.build_knowledge_graphs",
         lambda self, sources: {"sources": [s.id for s in sources]},
@@ -712,6 +720,8 @@ def test_generalized_wizard_multi_db_and_visual_architecture(tmp_path: Path, mon
 
 
 def test_local_mcp_start_status_stop(tmp_path: Path, capsys) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("uvicorn")
     import json
     import socket
     from agentfrontier.cli import main as cli_main
