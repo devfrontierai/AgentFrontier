@@ -12,7 +12,9 @@ obligations (masking, dropped fields, row filters, row limits) and refuses what 
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 from .. import json_util as J
@@ -516,3 +518,194 @@ class GovernedSession:
                           result.truncated or (limit is not None and len(result.rows) > limit), result.elapsed_ms)
         g.audit_decision("query", res, d, "success", out.row_count)
         return out
+
+
+@dataclass
+class GovernedSQLResult:
+    """Result of policy-driven SQL rewriting via :class:`GovernedSessionSQL`."""
+
+    original_sql: str
+    governed_sql: str
+    policy_applied: bool
+    rewritten: bool
+    masked_fields: list[str] = field(default_factory=list)
+    dropped_fields: list[str] = field(default_factory=list)
+    row_filters: list[str] = field(default_factory=list)
+    limit: int | None = None
+    remaining_obligations: list[dict] = field(default_factory=list)
+
+
+def _extract_select_columns(sql: str) -> list[str] | None:
+    """Best-effort extraction of top-level SELECT output column names; returns None for ``SELECT *``."""
+    m = re.match(r"^\s*SELECT\s+(?:DISTINCT\s+)?(.*?)\s+FROM\s+", sql, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return None
+    proj = m.group(1).strip()
+    if proj == "*" or re.search(r"(^|,)\s*\*\s*(,|$)", proj):
+        return None
+    cols: list[str] = []
+    depth = 0
+    buf: list[str] = []
+    for ch in proj:
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "," and depth == 0:
+            cols.append("".join(buf).strip())
+            buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        cols.append("".join(buf).strip())
+    names: list[str] = []
+    for item in cols:
+        as_m = re.search(r"\s+AS\s+\"?([A-Za-z_][A-Za-z0-9_]*)\"?\s*$", item, re.IGNORECASE)
+        if as_m:
+            names.append(as_m.group(1))
+        else:
+            col_m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\"?\s*$", item)
+            if not col_m:
+                return None
+            names.append(col_m.group(1))
+    return names
+
+
+def _sql_mask_expr(col: str, method: str, keep: int, dialect: str) -> str | None:
+    qcol = f'"{col}"'
+    if method == "null":
+        return f"NULL AS {qcol}"
+    if method == "redact":
+        return f"CASE WHEN {qcol} IS NULL THEN NULL ELSE '****' END AS {qcol}"
+    if method == "partial":
+        if dialect == "sqlite":
+            return f"CASE WHEN {qcol} IS NULL THEN NULL ELSE '****' || substr(CAST({qcol} AS TEXT), -{keep}) END AS {qcol}"
+        return (
+            f"CASE WHEN {qcol} IS NULL THEN NULL ELSE "
+            f"CONCAT(REPEAT('*', GREATEST(0, LENGTH(CAST({qcol} AS TEXT)) - {keep})), RIGHT(CAST({qcol} AS TEXT), {keep})) "
+            f"END AS {qcol}"
+        )
+    return None
+
+
+class GovernedSessionSQL:
+    """Rewrites read-only SQL statements to enforce :class:`Governance` policy obligations in SQL.
+
+    Any obligation that cannot be expressed safely in SQL (such as salted hashing or unknown ``SELECT *``
+    projections) is returned in :attr:`GovernedSQLResult.remaining_obligations` so :class:`GovernedSession`
+    enforces it on the returned rows.
+    """
+
+    def __init__(self, governance: Governance, source: str = "default", dialect: str = "postgresql"):
+        self.governance = governance
+        self.source = source
+        self.dialect = (dialect or "postgresql").lower()
+
+    def rewrite(
+        self,
+        sql: str,
+        *,
+        columns: list[str] | None = None,
+        scope: dict[str, Any] | None = None,
+    ) -> GovernedSQLResult:
+        from ..protocols.sqlguard import require_read_only
+
+        clean_sql = require_read_only(sql)
+        res = self.governance.resource("query", self.source, scope or {}, statement=clean_sql, entity="row", aspect="data")
+        try:
+            decision = self.governance.authorize("query", res)
+        except PolicyDenied as e:
+            self.governance.audit_decision("query", res, e.decision, "denied", 0)
+            raise
+
+        if not decision.obligations:
+            self.governance.audit_decision("query", res, decision, "sql_rewrite", 0)
+            return GovernedSQLResult(
+                original_sql=clean_sql,
+                governed_sql=clean_sql,
+                policy_applied=True,
+                rewritten=False,
+            )
+
+        proj_cols = columns or _extract_select_columns(clean_sql)
+        masked: dict[str, tuple[str, int]] = {}
+        dropped: set[str] = set()
+        row_filters: list[str] = []
+        limit_val: int | None = None
+        remaining: list[dict] = []
+
+        for o in decision.obligations:
+            t = o.get("type")
+            if t == "mask":
+                fields = J.strings(o.get("fields"))
+                method = J.text(o, "method", "redact") or "redact"
+                keep = int(o.get("keep") or 4)
+                if proj_cols is not None and fields and method in ("partial", "redact", "null"):
+                    for f in fields:
+                        if f in proj_cols:
+                            masked[f] = (method, keep)
+                else:
+                    remaining.append(dict(o))
+            elif t == "drop_fields":
+                fields = J.strings(o.get("fields"))
+                if proj_cols is not None and fields:
+                    dropped.update(fields)
+                else:
+                    remaining.append(dict(o))
+            elif t == "filter_rows":
+                pred = J.text(o, "where") or J.text(o, "predicate")
+                if pred:
+                    row_filters.append(f"({pred})")
+                else:
+                    remaining.append(dict(o))
+            elif t == "limit_rows":
+                m_val = J.integer(o, "max", 0)
+                if m_val > 0:
+                    limit_val = m_val if limit_val is None else min(limit_val, m_val)
+            else:
+                remaining.append(dict(o))
+
+        if not masked and not dropped and not row_filters and limit_val is None:
+            self.governance.audit_decision("query", res, decision, "sql_rewrite", 0)
+            return GovernedSQLResult(
+                original_sql=clean_sql,
+                governed_sql=clean_sql,
+                policy_applied=True,
+                rewritten=False,
+                remaining_obligations=remaining,
+            )
+
+        if proj_cols is not None:
+            select_items: list[str] = []
+            for c in proj_cols:
+                if c in dropped:
+                    continue
+                if c in masked:
+                    m_name, keep = masked[c]
+                    expr = _sql_mask_expr(c, m_name, keep, self.dialect)
+                    if expr is not None:
+                        select_items.append(expr)
+                        continue
+                select_items.append(f'"{c}"')
+            proj_sql = ", ".join(select_items) if select_items else "*"
+        else:
+            proj_sql = "*"
+
+        rewritten_sql = f"SELECT {proj_sql} FROM ({clean_sql}) AS _af_gov"
+        if row_filters:
+            rewritten_sql += " WHERE " + " AND ".join(row_filters)
+        if limit_val is not None:
+            rewritten_sql += f" LIMIT {limit_val}"
+
+        self.governance.audit_decision("query", res, decision, "sql_rewrite", 0)
+        return GovernedSQLResult(
+            original_sql=clean_sql,
+            governed_sql=rewritten_sql,
+            policy_applied=True,
+            rewritten=True,
+            masked_fields=sorted(masked.keys()),
+            dropped_fields=sorted(dropped),
+            row_filters=row_filters,
+            limit=limit_val,
+            remaining_obligations=remaining,
+        )

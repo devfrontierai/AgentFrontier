@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "description": "Default AgentFrontier governance policy for Banking & Credit Card Analyst agents: masks sensitive cardholder PII.",
+  "default_effect": "allow",
+  "rules": [
+    {
+      "id": "mask-cardholder-pii",
+      "effect": "allow",
+      "match": {
+        "action": ["query", "sample"]
+      },
+      "obligations": [
+        {
+          "type": "mask",
+          "fields": ["email", "phone", "card_number_last4", "ssn", "account_number"],
+          "method": "partial",
+          "keep": 4
+        }
+      ]
+    }
+  ]
+}

@@ -7,8 +7,12 @@ never a value.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -80,3 +84,102 @@ class Secrets:
         if isinstance(v, list):
             return [self.resolve_deep(x) for x in v]
         return v
+
+
+class AzureKeyVaultSecretResolver(SecretResolver):
+    """Resolves ``${akv:<secret-name>}`` from Azure Key Vault using Managed Identity (IMDS / ACA) or local CLI."""
+
+    scheme = "akv"
+
+    def __init__(
+        self,
+        vault_url: str,
+        *,
+        use_managed_identity: bool = True,
+        client_id: str | None = None,
+        allow_cli_fallback: bool = True,
+        scheme: str = "akv",
+    ):
+        super().__init__(scheme=scheme)
+        self.vault_url = vault_url.rstrip("/")
+        self.use_managed_identity = use_managed_identity
+        self.client_id = client_id
+        self.allow_cli_fallback = allow_cli_fallback
+        self._cache: dict[str, str] = {}
+
+    def _get_managed_identity_token(self) -> str:
+        resource = "https://vault.azure.net"
+        identity_ep = os.environ.get("IDENTITY_ENDPOINT")
+        identity_hdr = os.environ.get("IDENTITY_HEADER")
+        if identity_ep and identity_hdr:
+            qs = urllib.parse.urlencode(
+                {"api-version": "2019-08-01", "resource": resource, **({"client_id": self.client_id} if self.client_id else {})}
+            )
+            req = urllib.request.Request(f"{identity_ep}?{qs}", headers={"X-IDENTITY-HEADER": identity_hdr})
+        else:
+            qs = urllib.parse.urlencode(
+                {"api-version": "2018-02-01", "resource": resource, **({"client_id": self.client_id} if self.client_id else {})}
+            )
+            req = urllib.request.Request(
+                f"http://169.254.169.254/metadata/identity/oauth2/token?{qs}",
+                headers={"Metadata": "true"},
+            )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        token = data.get("access_token")
+        if not token:
+            raise AgentFrontierError.invalid_config(f"Managed Identity token missing for Key Vault {self.vault_url}")
+        return str(token)
+
+    def _get_cli_token(self) -> str:
+        import subprocess
+
+        az = "az.cmd" if os.name == "nt" else "az"
+        out = subprocess.check_output(
+            [az, "account", "get-access-token", "--resource", "https://vault.azure.net", "--query", "accessToken", "-o", "tsv"],
+            text=True,
+            timeout=15,
+        ).strip()
+        if not out:
+            raise AgentFrontierError.invalid_config("az CLI returned empty Key Vault token")
+        return out
+
+    def resolve(self, reference: str) -> str:
+        name = J.jtrim(reference)
+        if name in self._cache:
+            return self._cache[name]
+        env_override = os.environ.get(f"AKV_SECRET_{name.upper().replace('-', '_')}")
+        if env_override:
+            self._cache[name] = env_override
+            return env_override
+
+        token: str | None = None
+        if self.use_managed_identity:
+            try:
+                token = self._get_managed_identity_token()
+            except Exception:
+                token = None
+        if token is None and self.allow_cli_fallback:
+            try:
+                token = self._get_cli_token()
+            except Exception:
+                token = None
+        if not token:
+            raise AgentFrontierError.invalid_config(f"cannot acquire token to resolve akv secret '{name}'")
+
+        url = f"{self.vault_url}/secrets/{urllib.parse.quote(name)}?api-version=7.4"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            val = data.get("value")
+            if val is None:
+                raise AgentFrontierError.invalid_config(f"secret '{name}' has no value in Key Vault")
+            self._cache[name] = str(val)
+            return self._cache[name]
+        except urllib.error.HTTPError as e:
+            raise AgentFrontierError.invalid_config(f"Key Vault secret '{name}' HTTP {e.code}") from None
+        except AgentFrontierError:
+            raise
+        except Exception:
+            raise AgentFrontierError.invalid_config(f"failed to resolve Key Vault secret '{name}'") from None

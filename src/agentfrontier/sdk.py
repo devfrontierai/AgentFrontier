@@ -76,7 +76,8 @@ class AgentFrontier:
     def __init__(self, definitions: Iterable[str | Path] = (), protocols: Iterable[Protocol] = (),
                  sinks: Iterable[SinkProvider] = (), secret_resolvers: Iterable[SecretResolver] = (),
                  environment: Callable[[str], str | None] | None = None, detection_ttl: float = 600.0,
-                 governance: Governance | None = None):
+                 governance: Governance | None = None, llm_config: Any = None,
+                 semantic_cache: Any = None, graph_store: Any = None):
         self.spec = SpecResources()
         self.definitions = DefinitionRegistry(self.spec, list(definitions))
         self.entity_model = self.spec.entities()
@@ -104,6 +105,15 @@ class AgentFrontier:
         self._detections: dict[str, tuple[Detected, float]] = {}
         self._lock = threading.Lock()
         self.governance = governance
+        self.llm_config = llm_config
+        self.semantic_cache = semantic_cache
+        if graph_store is None:
+            from .graph import MemoryGraphStore
+
+            graph_store = MemoryGraphStore()
+        self.graph_store = graph_store
+        self._knowledge_graphs: dict[str, Any] = {}
+        self._deployer = None
 
     @staticmethod
     def create() -> "AgentFrontier":
@@ -285,6 +295,78 @@ class AgentFrontier:
             raise AgentFrontierError.invalid_config("unknown sink type '" + J.jstr(type_) + "'; available: "
                                                     + J.jlist(self._sinks.keys()))
         return p.create(config, self)
+
+    # --------------------------------------------------------------------------------------------- agents
+
+    def llm_gateway(self, config=None, mock_responder=None):
+        """Create an :class:`agentfrontier.agents.LLMGateway` managed by this SDK instance."""
+        from .agents.llm import LLMGateway
+
+        return LLMGateway(
+            config=config or self.llm_config,
+            mock_responder=mock_responder,
+            semantic_cache=self.semantic_cache,
+        )
+
+    def agent_factory(self, llm_config=None, memory_store=None, mock_responder=None):
+        """Create an :class:`agentfrontier.agents.AgentFactory` for platform-abstracted multi-agent orchestration."""
+        from .agents.factory import AgentFactory
+        from .agents.llm import LLMGateway
+        from .agents.memory import FoundryMemoryManager
+
+        gw = LLMGateway(
+            config=llm_config or self.llm_config,
+            mock_responder=mock_responder,
+            semantic_cache=self.semantic_cache,
+        )
+        mem = FoundryMemoryManager(store=memory_store)
+        return AgentFactory(af=self, llm_gateway=gw, memory=mem)
+
+    def knowledge_graph(self, connection: ConnectionConfig, build: bool = True):
+        """Return (and optionally build once) the :class:`MetadataKnowledgeGraph` for ``connection``."""
+        key = connection.id or connection.type
+        with self._lock:
+            kg = self._knowledge_graphs.get(key)
+            if kg is None:
+                from .agents.nl2sql import MetadataKnowledgeGraph
+
+                kg = MetadataKnowledgeGraph(self, connection, graph_store=self.graph_store)
+                self._knowledge_graphs[key] = kg
+        if build:
+            kg.build()
+        return kg
+
+    def build_knowledge_graphs(self, connections: Iterable[ConnectionConfig]) -> dict[str, list[str]]:
+        """Eagerly build metadata Knowledge Graphs for all ``connections`` (e.g., at deployment time)."""
+        indexed: dict[str, list[str]] = {}
+        for c in connections:
+            kg = self.knowledge_graph(c, build=True)
+            indexed[c.id or c.type] = list(kg.schema_catalog.keys())
+        return indexed
+
+    def agent_deployer(self):
+        """Return the :class:`agentfrontier.agents.AgentDeployer` managed by this SDK instance."""
+        if self._deployer is None:
+            from .agents.deploy import AgentDeployer
+
+            self._deployer = AgentDeployer(af=self)
+        return self._deployer
+
+    def deploy(self, target, config=None):
+        """Deploy an agent, :class:`AgentSpec`, or :class:`MultiAgentOrchestrator` via AgentFrontier."""
+        return self.agent_deployer().deploy(target, config=config)
+
+    def deployment_status(self, deployment_id: str):
+        """Get the status of a deployment created by :meth:`deploy`."""
+        return self.agent_deployer().status(deployment_id)
+
+    def list_deployments(self, platform: str | None = None):
+        """List deployments managed by this SDK instance."""
+        return self.agent_deployer().list_deployments(platform=platform)
+
+    def undeploy(self, deployment_id: str, config=None):
+        """Stop / undeploy a deployment created by :meth:`deploy`."""
+        return self.agent_deployer().undeploy(deployment_id, config=config)
 
 
 def _auth_carries_target(d: SourceDefinition, method: str) -> bool:

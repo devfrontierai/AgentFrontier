@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentFrontier™ SDK &amp; MCP Platform — Developer Documentation | DevFrontierAI™</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a30;
+      --surface-2: #192340;
+      --border: #28355c;
+      --text: #e6ecf7;
+      --muted: #9eb0d1;
+      --accent: #4f9cf9;
+      --accent-2: #22d3ee;
+      --green: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #172554 55%, #0e7490 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 48px 24px;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+    .brand-badge {
+      display: inline-block;
+      background: rgba(79, 156, 249, 0.16);
+      border: 1px solid rgba(79, 156, 249, 0.45);
+      color: var(--accent-2);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 14px 0 10px; font-size: 36px; line-height: 1.2; }
+    .subtitle { color: #cbd5e1; font-size: 17px; max-width: 760px; }
+    nav {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav .container { display: flex; flex-wrap: wrap; gap: 18px; padding: 12px 20px; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
+    nav a:hover { color: var(--accent-2); }
+    main { padding: 36px 0 64px; }
+    section { margin-bottom: 44px; }
+    h2 {
+      font-size: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 18px;
+      color: #fff;
+    }
+    h3 { font-size: 18px; color: var(--accent-2); margin-top: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .card h4 { margin: 0 0 8px; color: var(--accent); font-size: 16px; }
+    pre {
+      background: #070b16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13.5px;
+      color: #dbeafe;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; color: #93c5fd; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; background: var(--surface); border-radius: 8px; overflow: hidden; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 14px; }
+    th { background: var(--surface-2); color: var(--accent-2); }
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 28px 20px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="brand-badge">DevFrontierAI™ &bull; AgentFrontier™ v0.4.0</span>
+      <h1>AgentFrontier™ SDK, CLI &amp; Governed MCP Platform</h1>
+      <p class="subtitle">
+        One governed data-access, Knowledge Graph NL2SQL, Semantic Cache, and multi-platform Agent Orchestration framework
+        for Microsoft Foundry, LangGraph, Google ADK, AWS Agent SDK, Claude Desktop, and enterprise AI tools.
+      </p>
+    </div>
+  </header>
+
+  <nav>
+    <div class="container">
+      <a href="#install">Download &amp; Install</a>
+      <a href="#usage">3 Ways to Use</a>
+      <a href="#local-mcp">Local MCP (Claude/AI Tools)</a>
+      <a href="#mcp-tools">Front-Facing MCP Tools &amp; APIs</a>
+      <a href="#sdk">Python SDK Reference</a>
+      <a href="#cli">CLI &amp; Foundry Lifecycle</a>
+      <a href="#sample-dbs">Sample PostgreSQL DBs</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section id="install">
+      <h2>1. Download &amp; Post-Download Installation</h2>
+      <p>
+        After downloading the <strong>AgentFrontier™</strong> package (<code>agentfrontier-0.4.0-py3-none-any.whl</code> or
+        <code>agentfrontier-0.4.0.tar.gz</code>) from <strong>DevFrontierAI™</strong> / Google Drive or cloning from GitHub:
+      </p>
+      <pre># Option A: Install from downloaded wheel (recommended)
+pip install "agentfrontier-0.4.0-py3-none-any.whl[mcp,postgres]"
+
+# Option B: Install from source tarball (.tar.gz)
+pip install "agentfrontier-0.4.0.tar.gz[mcp,postgres]"
+
+# Option C: Editable install from GitHub clone
+git clone https://github.com/devfrontierai/AgentFrontier.git
+cd AgentFrontier
+pip install -e ".[mcp,postgres]" --no-build-isolation
+
+# Verify installation
+agentfrontier --help</pre>
+      <p><strong>Requirements:</strong> Python 3.10+ (3.11/3.12/3.13 supported). Optional extras: <code>[postgres]</code>, <code>[mcp]</code>, <code>[all]</code>, <code>[otel]</code>.</p>
+    </section>
+
+    <section id="usage">
+      <h2>2. Three Ways to Use AgentFrontier™</h2>
+      <div class="grid">
+        <div class="card">
+          <h4>1. CLI &amp; Interactive Prompt</h4>
+          <p>Run <code>agentfrontier</code> (or <code>scripts\agentfrontier.bat</code> / <code>scripts/agentfrontier.sh</code>) with no arguments to open the interactive <code>agentfrontier&gt;</code> shell, or pass subcommands directly.</p>
+        </div>
+        <div class="card">
+          <h4>2. Direct Python SDK</h4>
+          <p><code>import agentfrontier</code> inside any Python application to build Knowledge Graphs, enforce <code>GovernedSessionSQL</code>, cache NL2SQL via <code>FoundryCacheStore</code>, and deploy agents.</p>
+        </div>
+        <div class="card">
+          <h4>3. Generalized Agent Wizard</h4>
+          <p>Run <code>sampleagents\create_any_agent.bat</code> (Windows) or <code>./sampleagents/create_any_agent.sh</code> (Linux/macOS) to pick from 12 PostgreSQL sample DBs, design, govern, and deploy in 3 steps.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="local-mcp">
+      <h2>3. Local MCP Server (<code>start</code> / <code>stop</code> / <code>status</code>) for Claude &amp; AI Tools</h2>
+      <p>Developers can spin up a local Streamable HTTP MCP endpoint for Claude Desktop, Cursor, or any MCP client:</p>
+      <pre># Start local MCP server in background (attaching an agent project or connection JSON)
+agentfrontier start --dir tmp/agentfrontier/my-agent --port 8000 --auth none
+
+# Check running status &amp; print Claude Desktop mcpServers JSON
+agentfrontier status
+
+# Stop the local MCP server
+agentfrontier stop</pre>
+      <h3>Claude Desktop / AI Tool MCP Configuration</h3>
+      <pre>{
+  "mcpServers": {
+    "agentfrontier": {
+      "url": "http://127.0.0.1:8000/mcp",
+      "transport": "streamable-http"
+    }
+  }
+}</pre>
+    </section>
+
+    <section id="mcp-tools">
+      <h2>4. Front-Facing MCP Tools &amp; HTTP Endpoints</h2>
+      <table>
+        <thead>
+          <tr><th>Endpoint / Tool</th><th>Type</th><th>Parameters</th><th>Description &amp; Governance</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>GET /health</code></td><td>HTTP</td><td>—</td><td>Returns server status, auth mode, governance/cache flags, registered sources, and tools.</td></tr>
+          <tr><td><code>POST /mcp</code></td><td>JSON-RPC 2.0</td><td><code>tools/list</code>, <code>tools/call</code></td><td>Authenticated MCP endpoint supporting Entra ID Bearer tokens, <code>x-api-key</code>, or dev <code>unsecure</code>.</td></tr>
+          <tr><td><code>list_sources</code></td><td>MCP Tool</td><td><code>{}</code></td><td>Lists all registered data sources behind AgentFrontier.</td></tr>
+          <tr><td><code>list_datasets</code></td><td>MCP Tool</td><td><code>{"source": "..."}</code></td><td>Lists tables/views from the Metadata Knowledge Graph (no live DB metadata scan).</td></tr>
+          <tr><td><code>describe_dataset</code></td><td>MCP Tool</td><td><code>{"source": "...", "dataset": "..."}</code></td><td>Returns columns, types, and sensitivity tags from Knowledge Graph.</td></tr>
+          <tr><td><code>sample_rows</code></td><td>MCP Tool</td><td><code>{"source": "...", "dataset": "...", "limit": 5}</code></td><td>Returns governed sample rows with masking/filtering enforced.</td></tr>
+          <tr><td><code>generate_sql</code></td><td>MCP Tool</td><td><code>{"source": "...", "question": "...", "limit": 100}</code></td><td>Uses Metadata Knowledge Graph + Hybrid Semantic Cache + LLM + <code>GovernedSessionSQL</code> policy rewrite.</td></tr>
+          <tr><td><code>run_query</code></td><td>MCP Tool</td><td><code>{"source": "...", "sql": "..."}</code></td><td>Executes read-only governed SQL and returns masked rows + execution diagnostics.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="sdk">
+      <h2>5. Direct Python SDK Embedding</h2>
+      <pre>from agentfrontier import (
+    AgentFrontier, AgentPlatform, AgentSpec, ConnectionConfig,
+    DeploymentConfig, FoundryCacheStore, FoundryMemoryManager,
+    LLMConfig, SQLiteMemoryStore,
+)
+from agentfrontier.cache import SemanticCache
+from agentfrontier.governance import Governance, RuleClassifier, RulePDP
+
+memory = FoundryMemoryManager(SQLiteMemoryStore("foundry_memory.db"))
+cache = SemanticCache(FoundryCacheStore(memory), default_ttl_s=3600)
+gov = Governance(RulePDP.from_file("policy.json"), subject="analyst", purpose="qa", classifier=RuleClassifier.builtin())
+
+af = AgentFrontier(
+    governance=gov,
+    semantic_cache=cache,
+    llm_config=LLMConfig(provider="foundry", model="gpt-4.1-mini", endpoint="..."),
+)
+conn = ConnectionConfig.from_json({"id": "app_pg", "type": "postgresql", "properties": {...}})
+agent = af.agent_factory().create(
+    AgentSpec(
+        name="domain-analyst",
+        role="analyst",
+        instructions="Use AgentFrontier tools to answer questions.",
+        platform=AgentPlatform.MICROSOFT_FOUNDRY,
+        data_sources=[conn],
+    )
+)
+result = agent.run("Show top high-risk accounts")</pre>
+    </section>
+
+    <section id="cli">
+      <h2>6. CLI Commands &amp; 1-to-1 Foundry Deployment</h2>
+      <table>
+        <thead>
+          <tr><th>Command</th><th>Purpose</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>scripts\agentfrontier.bat</code> / <code>scripts/agentfrontier.sh</code></td><td>Launch interactive prompt (no args) or forward any CLI command.</td></tr>
+          <tr><td><code>agentfrontier wizard</code></td><td>Interactive 3-step builder: pick 1-N sample DBs, design/govern agent + visual architecture, and deploy.</td></tr>
+          <tr><td><code>agentfrontier create agent &lt;name&gt; "&lt;desc&gt;" --agent-type conversational|autonomous -auth entra -d &lt;dir&gt;</code></td><td>Scaffold agent project with <code>agent.spec.json</code>, <code>config.json</code>, <code>deploy.json</code>, <code>policy.json</code>, <code>run.py</code>.</td></tr>
+          <tr><td><code>agentfrontier add datasource &lt;dir&gt; --type postgresql --connection-config &lt;file&gt; --keyvault-url &lt;url&gt;</code></td><td>Attach PostgreSQL/SQLite datasource with Key Vault <code>${akv:...}</code> secret reference.</td></tr>
+          <tr><td><code>agentfrontier add task &lt;dir&gt; "&lt;english spec&gt;"</code></td><td>Analyze task via AgentFrontier SDK and plan single vs. multi-agent orchestration.</td></tr>
+          <tr><td><code>agentfrontier add governance &lt;dir&gt; --policy &lt;policy.json&gt;</code></td><td>Attach local policy JSON or fetch from <code>--policy-endpoint</code>.</td></tr>
+          <tr><td><code>agentfrontier deploy &lt;dir&gt; --platform microsoft_foundry --resource-group &lt;rg&gt;</code></td><td>Auto-deploys dedicated 1-to-1 <code>&lt;agent&gt;-mcp</code> Container App + Foundry Project Connection + Foundry Agent.</td></tr>
+          <tr><td><code>agentfrontier uninstall &lt;dir&gt; --resource-group &lt;rg&gt;</code></td><td>Removes the Foundry agent and its dedicated 1-to-1 MCP Container App cleanly.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="sample-dbs">
+      <h2>7. Built-in PostgreSQL Sample Databases (12 Domains)</h2>
+      <p>Provision any sample database via <code>agentfrontier create sample-db --domain &lt;domain&gt;</code> or <code>agentfrontier wizard</code>:</p>
+      <p>
+        <code>hospital-claims</code>, <code>banking-loan</code>, <code>banking-credit-card</code>,
+        <code>airline-booking</code>, <code>ecommerce-orders</code>, <code>hr-payroll</code>,
+        <code>insurance-policy</code>, <code>supply-chain-inventory</code>, <code>telecom-billing</code>,
+        <code>real-estate-lease</code>, <code>saas-subscriptions</code>, <code>fraud-aml</code>.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <strong>AgentFrontier™</strong> is a product of <strong>DevFrontierAI™</strong>.
+      AgentFrontier™ and DevFrontierAI™ are trademarks of DevFrontierAI.
+      Licensed under Apache-2.0. &copy; 2026 DevFrontierAI. All rights reserved.
+    </div>
+  </footer>
+</body>
+</html>

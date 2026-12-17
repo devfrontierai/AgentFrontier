@@ -4,9 +4,16 @@ so the CLI composes with anything. Exit code 0 on success, 1 on failure, 2 on ba
 from __future__ import annotations
 
 import logging
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
+
+if __package__ in (None, ""):
+    _src_root = str(Path(__file__).resolve().parents[1])
+    if _src_root not in sys.path:
+        sys.path.insert(0, _src_root)
+    __package__ = "agentfrontier"
 
 from . import json_util as J
 from .definitions import DefinitionRegistry
@@ -52,6 +59,35 @@ Commands
       --principal <name>              one principal's (or agent's) effective grants, with their paths
       --who-can <PRIVILEGE>:<resource>  who holds a privilege on a resource (dotted name, globs allowed)
       (neither)                       the whole graph: {"nodes": [...], "edges": [...]}
+  agent <subcommand>                  scaffold, orchestrate (single/multi), run, and deploy AI agents
+      templates                       list architecture templates and supported platforms
+      init <dir> --name <n>           create agent.spec.json, policy.json, and run.py from a template
+          [--template single-analyst|multi-reconciler|multi-pipeline] [--platform microsoft_foundry]
+          [--mode single|multi] [--llm-provider mock|foundry|openai|claude|gemini] [--model <m>]
+          [--project <name>] [--endpoint <url>]
+      add-source <dir> --id <id> --type <sqlite|postgresql|...> [--path ...] [--host ...] [--database ...]
+          [--port 5432] [--user ...] [--password "${akv:secret}"] [--sslmode require]
+      add-role <dir> --name <n> --role "<keywords>" --instructions "<prompt>"
+      run <dir> "<question>" [--actor <id>] [--actor-role <role>] [--thread <tid>]
+      deploy <dir> [--env dev|staging|prod] [--endpoint <url>] [--api-key <token>]
+          [--mcp-url <url>] [--mcp-connection-id <id>] [--keyvault-url <url>] [--dry-run]
+  start [--dir <agent_dir>] [--connection <conn.json> ...] [--policy <policy.json>] [--host 127.0.0.1] [--port 8000] [--auth none|api_key|entra|multi]
+  stop                                stop the running local AgentFrontier MCP server
+  status                              check status of the local AgentFrontier MCP server
+  wizard                              interactive 3-step wizard: pick sample DBs, design agent + governance, and deploy
+  create agent <name> <description> [-t <template>] [-auth entra|api_key|oauth2|none]
+      [--agent-type conversational|autonomous] [-d <dir>]
+  create sample-db --domain <domain> [--host <h>] [--port 5432] [--user <u>] [--password <pw>] [--database <db>]
+      [--cloud azure] [--resource-group <rg>] [--server-name <name>] [--project <dir>]
+  sample-db-domains                   list supported PostgreSQL sample database domains
+  add datasource <dir> --type postgresql [--connection-config <file>] [--keyvault-url <url>] [--password-secret <s>]
+  delete datasource <dir> --id <id1> [--id <id2> ...]
+  add task <dir> "<english spec>"     or --file <spec_file> (auto-plans single vs multi-agent orchestration)
+  add governance <dir> [--policy <file.json> | --policy-endpoint <url>]
+  deploy-mcp <dir> --resource-group <rg> [--acr-name <acr>] [--containerapp-env <env>] [--dry-run]
+  deploy <dir> [--platform microsoft_foundry|...] [--env dev|staging|prod] [--endpoint <url>]
+      [--resource-group <rg>] [--acr-name <acr>] [--containerapp-env <env>] [--dry-run]
+  uninstall <dir> [--endpoint <url>] [--api-key <key>] [--resource-group <rg>] [--delete-local] [--dry-run]
 
 Options
   --definitions <dir>                 extra definitions or overlays (repeatable)
@@ -97,21 +133,30 @@ def main(argv: list[str] | None = None) -> int:
             pass
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
     args = list(sys.argv[1:] if argv is None else argv)
-    if not args or "--help" in args or "-h" in args:
+    if not args:
+        if sys.stdin is not None and sys.stdin.isatty():
+            return _interactive_shell()
         sys.stdout.write(USAGE)
-        return 2 if not args else 0
+        return 2
+    if "--help" in args or "-h" in args:
+        sys.stdout.write(USAGE)
+        return 0
     opts: dict[str, list[str]] = {}
     positional: list[str] = []
     i = 0
     while i < len(args):
         a = args[i]
-        if a.startswith("--"):
-            if i + 1 < len(args) and not args[i + 1].startswith("--"):
+        if a.startswith("--") or (a.startswith("-") and len(a) > 1 and not a[1].isdigit()):
+            key = a.lstrip("-")
+            if i + 1 < len(args) and not (
+                args[i + 1].startswith("--")
+                or (args[i + 1].startswith("-") and len(args[i + 1]) > 1 and not args[i + 1][1].isdigit())
+            ):
                 value = args[i + 1]
                 i += 1
             else:
                 value = "true"
-            opts.setdefault(a[2:], []).append(value)
+            opts.setdefault(key, []).append(value)
         else:
             positional.append(a)
         i += 1
@@ -151,6 +196,38 @@ def main(argv: list[str] | None = None) -> int:
             return _audit_verify(_need(positional, 0, "output directory"), opts)
         if cmd == "authority":
             return _authority(_need(positional, 0, "output directory"), opts)
+        if cmd == "agent":
+            return _agent_cmd(positional, opts)
+        if cmd == "create":
+            return _create_cmd(positional, opts)
+        if cmd == "add":
+            return _add_cmd(positional, opts)
+        if cmd == "delete":
+            return _delete_cmd(positional, opts)
+        if cmd == "deploy-mcp":
+            return _deploy_mcp_cmd(positional, opts)
+        if cmd == "deploy":
+            return _deploy_cmd(positional, opts)
+        if cmd == "uninstall":
+            return _uninstall_cmd(positional, opts)
+        if cmd == "sample-db-domains":
+            from .agents.sample_dbs import list_sample_domains
+
+            _print(list_sample_domains())
+            return 0
+        if cmd == "start":
+            return _start_cmd(positional, opts)
+        if cmd == "stop":
+            return _stop_cmd(opts)
+        if cmd == "status":
+            return _status_cmd(opts)
+        if cmd == "wizard":
+            from .agents.wizard import run_agent_wizard
+
+            run_agent_wizard()
+            return 0
+        if cmd in ("shell", "prompt"):
+            return _interactive_shell()
         _err("unknown command '" + cmd + "'\n")
         sys.stderr.write(USAGE)
         return 2
@@ -368,6 +445,541 @@ def _sample(af: AgentFrontier, c: ConnectionConfig, dataset: str, opts: dict[str
         rows = s.sample(_scope(opts), dataset, 10 if limit <= 0 else limit)
         _print([r.values for r in rows])
         return 0
+
+
+def _agent_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.factory import AgentPlatform
+    from .agents.templates import (
+        TEMPLATES,
+        add_role_to_spec,
+        add_source_to_spec,
+        build_from_spec,
+        deploy_from_spec,
+        init_agent_project,
+    )
+
+    sub = _need(positional, 0, "agent subcommand (templates|init|add-source|add-role|run|deploy)")
+    if sub == "templates":
+        _print({
+            "templates": {k: {"description": v["description"], "mode": v["mode"], "strategy": v["strategy"],
+                              "agents": [a["name"] for a in v["agents"]]} for k, v in TEMPLATES.items()},
+            "platforms": [
+                AgentPlatform.MICROSOFT_FOUNDRY,
+                AgentPlatform.LANGGRAPH,
+                AgentPlatform.GOOGLE_ADK,
+                AgentPlatform.AWS_AGENT_SDK,
+            ],
+        })
+        return 0
+
+    if sub == "init":
+        target_dir = _need(positional, 1, "target directory")
+        name = (opts.get("name") or [Path(target_dir).name])[0]
+        res = init_agent_project(
+            target_dir,
+            name=name,
+            template=(opts.get("template") or ["single-analyst"])[0],
+            platform=(opts.get("platform") or [AgentPlatform.MICROSOFT_FOUNDRY])[0],
+            mode=(opts.get("mode") or [None])[0],
+            llm_provider=(opts.get("llm-provider") or ["mock"])[0],
+            llm_model=(opts.get("model") or [""])[0],
+            project_name=(opts.get("project") or [None])[0],
+            endpoint=(opts.get("endpoint") or [""])[0],
+        )
+        _print(res)
+        return 0
+
+    if sub == "add-source":
+        spec_dir = _need(positional, 1, "agent directory or spec file")
+        src_id = (opts.get("id") or [None])[0]
+        src_type = (opts.get("type") or [None])[0]
+        if not src_id or not src_type:
+            raise _Usage("agent add-source requires --id and --type")
+        props: dict[str, Any] = {}
+        for k in ("path", "host", "database", "sslmode"):
+            if k in opts:
+                props[k] = opts[k][0]
+        if "port" in opts:
+            props["port"] = _int_opt(opts, "port")
+        auth = None
+        if "user" in opts or "password" in opts:
+            auth = {
+                "method": "username_password",
+                "username": (opts.get("user") or [""])[0],
+                "password": (opts.get("password") or [""])[0],
+            }
+        _print(add_source_to_spec(spec_dir, source_id=src_id, source_type=src_type, properties=props, auth=auth))
+        return 0
+
+    if sub == "add-role":
+        spec_dir = _need(positional, 1, "agent directory or spec file")
+        r_name = (opts.get("name") or [None])[0]
+        r_role = (opts.get("role") or [None])[0]
+        r_inst = (opts.get("instructions") or [None])[0]
+        if not r_name or not r_role or not r_inst:
+            raise _Usage("agent add-role requires --name, --role, and --instructions")
+        _print(add_role_to_spec(spec_dir, name=r_name, role=r_role, instructions=r_inst))
+        return 0
+
+    if sub == "run":
+        spec_dir = _need(positional, 1, "agent directory or spec file")
+        question = _need(positional, 2, "question")
+        _af, target = build_from_spec(spec_dir)
+        actor = (opts.get("actor") or ["cli-user"])[0]
+        role = (opts.get("actor-role") or ["user"])[0]
+        tid = (opts.get("thread") or [None])[0]
+        res = target.run(question, thread_id=tid, actor_id=actor, actor_role=role)
+        if hasattr(res, "final_output"):
+            first = res.agent_results[0]
+            _print({
+                "strategy": res.strategy,
+                "agent_name": first.agent_name,
+                "platform": first.platform,
+                "thread_id": res.thread_id,
+                "output": res.final_output,
+                "diagnostics": first.diagnostics,
+            })
+        else:
+            _print({
+                "agent_name": res.agent_name,
+                "platform": res.platform,
+                "thread_id": res.thread_id,
+                "output": res.output,
+                "diagnostics": res.diagnostics,
+            })
+        return 0
+
+    if sub == "deploy":
+        spec_dir = _need(positional, 1, "agent directory or spec file")
+        dep = deploy_from_spec(
+            spec_dir,
+            platform=(opts.get("platform") or [None])[0],
+            environment=(opts.get("env") or ["dev"])[0],
+            endpoint=(opts.get("endpoint") or [None])[0],
+            api_key=(opts.get("api-key") or [None])[0],
+            mcp_url=(opts.get("mcp-url") or [None])[0],
+            mcp_connection_id=(opts.get("mcp-connection-id") or [None])[0],
+            keyvault_url=(opts.get("keyvault-url") or [None])[0],
+            dry_run="dry-run" in opts,
+        )
+        out = dep.to_dict()
+        out["portal_url"] = dep.metadata.get("portal_url", "")
+        _print(out)
+        return 0
+
+    raise _Usage(f"unknown agent subcommand '{sub}'")
+
+
+def _opt(opts: dict[str, list[str]], *keys: str, default: str | None = None) -> str | None:
+    for k in keys:
+        if k in opts and opts[k]:
+            return opts[k][0]
+    return default
+
+
+def _prompt_if_missing(
+    opts: dict[str, list[str]],
+    keys: tuple[str, ...],
+    prompt_text: str,
+    *,
+    default: str | None = None,
+) -> str | None:
+    val = _opt(opts, *keys)
+    if val is not None:
+        return val
+    if "yes" not in opts and sys.stdin is not None and sys.stdin.isatty():
+        suffix = f" [{default}]" if default else ""
+        sys.stderr.write(f"{prompt_text}{suffix}: ")
+        sys.stderr.flush()
+        entered = sys.stdin.readline().strip()
+        return entered or default
+    return default
+
+
+def _create_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.sample_dbs import create_postgres_sample_db
+    from .agents.templates import add_datasource_from_config, init_agent_project
+
+    sub = _need(positional, 0, "create target (agent | sample-db)")
+    if sub == "agent":
+        name = _need(positional, 1, "agent name")
+        description = positional[2] if len(positional) > 2 else (_opt(opts, "description") or "")
+        template = _prompt_if_missing(
+            opts,
+            ("template", "t"),
+            "Template (single-analyst|multi-reconciler|multi-pipeline)",
+            default="single-analyst",
+        ) or "single-analyst"
+        auth_mode = _prompt_if_missing(
+            opts,
+            ("auth",),
+            "Agent auth (entra|api_key|oauth2|none)",
+            default="entra",
+        ) or "entra"
+        agent_type = _prompt_if_missing(
+            opts,
+            ("agent-type", "type"),
+            "Agent type (conversational|autonomous)",
+            default="conversational",
+        ) or "conversational"
+        target_dir = _prompt_if_missing(
+            opts,
+            ("dir", "d"),
+            "Project directory",
+            default=name,
+        ) or name
+        platform = _opt(opts, "platform", default="microsoft_foundry") or "microsoft_foundry"
+        res = init_agent_project(
+            target_dir,
+            name=name,
+            description=description,
+            template=template,
+            platform=platform,
+            auth_mode=auth_mode,
+            agent_type=agent_type,
+            mode=_opt(opts, "mode"),
+            llm_provider=_opt(opts, "llm-provider", default="mock") or "mock",
+            llm_model=_opt(opts, "model", default="") or "",
+            project_name=_opt(opts, "project"),
+            endpoint=_opt(opts, "endpoint", default="") or "",
+        )
+        _print(res)
+        return 0
+
+    if sub == "sample-db":
+        domain = _opt(opts, "domain") or (positional[1] if len(positional) > 1 else None)
+        if not domain:
+            raise _Usage("create sample-db requires --domain <domain>")
+        host = _opt(opts, "host", default="") or ""
+        port = int(_opt(opts, "port", default="5432") or "5432")
+        user = _opt(opts, "user", default="pgadmin") or "pgadmin"
+        password = _opt(opts, "password", default="") or ""
+        database = _opt(opts, "database")
+        sslmode = _opt(opts, "sslmode", default="require") or "require"
+        cloud = _opt(opts, "cloud")
+        res = create_postgres_sample_db(
+            domain,
+            host=host,
+            port=port,
+            user=user,
+            password=password,
+            database=database,
+            sslmode=sslmode,
+            cloud=cloud,
+            azure_resource_group=_opt(opts, "resource-group"),
+            azure_server_name=_opt(opts, "server-name"),
+            azure_location=_opt(opts, "location", default="centralus") or "centralus",
+            keyvault_url=_opt(opts, "keyvault-url"),
+            password_secret=_opt(opts, "password-secret"),
+        )
+        project_dir = _opt(opts, "project", "d", "dir")
+        if project_dir:
+            conn_cfg = res["connection_config"]
+            props = dict(conn_cfg["properties"])
+            props["user"] = conn_cfg["auth"]["username"]
+            props["password"] = password or conn_cfg["auth"]["password"]
+            add_datasource_from_config(
+                project_dir,
+                source_type="postgresql",
+                source_id=f"{domain.replace('-', '_')}_db",
+                properties=props,
+                auth=conn_cfg["auth"],
+            )
+            res["registered_in_project"] = str(Path(project_dir).resolve())
+        _print(res)
+        return 0
+
+    raise _Usage(f"unknown create target '{sub}'")
+
+
+def _add_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.templates import (
+        add_datasource_from_config,
+        add_governance,
+        analyze_task_and_orchestrate,
+    )
+
+    sub = _need(positional, 0, "add target (datasource | task | governance)")
+    project_dir = _opt(opts, "dir", "d") or _need(positional, 1, "agent project directory")
+
+    if sub == "datasource":
+        source_type = _opt(opts, "type", default="postgresql") or "postgresql"
+        props: dict[str, Any] = {}
+        for k in ("host", "database", "user", "password", "sslmode", "path"):
+            v = _opt(opts, k)
+            if v is not None:
+                props[k] = v
+        if "port" in opts:
+            props["port"] = _int_opt(opts, "port")
+        res = add_datasource_from_config(
+            project_dir,
+            source_type=source_type,
+            connection_config_path=_opt(opts, "connection-config", "connectionconfig", "config"),
+            source_id=_opt(opts, "id"),
+            properties=props or None,
+            keyvault_url=_opt(opts, "keyvault-url"),
+            password_secret=_opt(opts, "password-secret"),
+        )
+        _print(res)
+        return 0
+
+    if sub == "task":
+        spec_file = _opt(opts, "file")
+        task_text = positional[2] if len(positional) > 2 else _opt(opts, "task")
+        res = analyze_task_and_orchestrate(
+            project_dir,
+            task_text=task_text,
+            spec_file=spec_file,
+        )
+        _print(res)
+        return 0
+
+    if sub == "governance":
+        policy_file = _opt(opts, "policy")
+        policy_endpoint = _opt(opts, "policy-endpoint")
+        if not policy_file and not policy_endpoint and len(positional) > 2:
+            arg2 = positional[2]
+            if arg2.startswith("http://") or arg2.startswith("https://"):
+                policy_endpoint = arg2
+            else:
+                policy_file = arg2
+        res = add_governance(
+            project_dir,
+            policy_file=policy_file,
+            policy_endpoint=policy_endpoint,
+        )
+        _print(res)
+        return 0
+
+    raise _Usage(f"unknown add target '{sub}'")
+
+
+def _delete_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.templates import delete_datasources
+
+    sub = _need(positional, 0, "delete target (datasource)")
+    if sub != "datasource":
+        raise _Usage(f"unknown delete target '{sub}'")
+    project_dir = _opt(opts, "dir", "d") or _need(positional, 1, "agent project directory")
+    raw_ids = opts.get("id", []) + positional[2:]
+    source_ids: list[str] = []
+    for item in raw_ids:
+        source_ids.extend(part.strip() for part in item.split(",") if part.strip())
+    res = delete_datasources(project_dir, source_ids=source_ids)
+    _print(res)
+    return 0
+
+
+def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import start_local_mcp
+
+    project_dir = _opt(opts, "dir", "d") or (positional[0] if positional else None)
+    res = start_local_mcp(
+        project_dir=project_dir,
+        connections=opts.get("connection"),
+        policy_file=_opt(opts, "policy"),
+        host=_opt(opts, "host", default="127.0.0.1") or "127.0.0.1",
+        port=int(_opt(opts, "port", default="8000") or "8000"),
+        auth_mode=_opt(opts, "auth", default="none") or "none",
+        api_key=_opt(opts, "api-key"),
+        state_dir=_opt(opts, "state-dir"),
+        foreground="foreground" in opts,
+    )
+    _print(res)
+    return 0
+
+
+def _stop_cmd(opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import stop_local_mcp
+
+    _print(stop_local_mcp(state_dir=_opt(opts, "state-dir")))
+    return 0
+
+
+def _status_cmd(opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import status_local_mcp
+
+    _print(status_local_mcp(state_dir=_opt(opts, "state-dir")))
+    return 0
+
+
+def _deploy_mcp_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.templates import deploy_mcp_from_spec
+
+    project_dir = _opt(opts, "dir", "d") or _need(positional, 0, "agent project directory")
+    res = deploy_mcp_from_spec(
+        project_dir,
+        resource_group=_opt(opts, "resource-group"),
+        acr_name=_opt(opts, "acr-name"),
+        containerapp_env=_opt(opts, "containerapp-env"),
+        environment=_opt(opts, "env", default="prod") or "prod",
+        keyvault_url=_opt(opts, "keyvault-url"),
+        endpoint=_opt(opts, "endpoint"),
+        dry_run="dry-run" in opts,
+    )
+    _print(res)
+    return 0
+
+
+def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import start_local_mcp
+
+    project_dir = _opt(opts, "dir", "d") or (positional[0] if positional else None)
+    res = start_local_mcp(
+        project_dir=project_dir,
+        connections=opts.get("connection"),
+        policy_file=_opt(opts, "policy"),
+        host=_opt(opts, "host", default="127.0.0.1") or "127.0.0.1",
+        port=int(_opt(opts, "port", default="8000") or "8000"),
+        auth_mode=_opt(opts, "auth", default="none") or "none",
+        api_key=_opt(opts, "api-key"),
+        state_dir=_opt(opts, "state-dir"),
+        foreground="foreground" in opts,
+    )
+    _print(res)
+    return 0
+
+
+def _stop_cmd(opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import stop_local_mcp
+
+    _print(stop_local_mcp(state_dir=_opt(opts, "state-dir")))
+    return 0
+
+
+def _status_cmd(opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import status_local_mcp
+
+    _print(status_local_mcp(state_dir=_opt(opts, "state-dir")))
+    return 0
+
+
+def _deploy_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.templates import deploy_from_spec
+
+    project_dir = _opt(opts, "dir", "d") or _need(positional, 0, "agent project directory")
+    dep = deploy_from_spec(
+        project_dir,
+        platform=_opt(opts, "platform"),
+        environment=_opt(opts, "env", default="dev") or "dev",
+        endpoint=_opt(opts, "endpoint"),
+        api_key=_opt(opts, "api-key"),
+        mcp_url=_opt(opts, "mcp-url"),
+        mcp_connection_id=_opt(opts, "mcp-connection-id"),
+        keyvault_url=_opt(opts, "keyvault-url"),
+        azure_resource_group=_opt(opts, "resource-group"),
+        acr_name=_opt(opts, "acr-name"),
+        containerapp_env=_opt(opts, "containerapp-env"),
+        auto_mcp="no-auto-mcp" not in opts,
+        dry_run="dry-run" in opts,
+    )
+    out = dep.to_dict()
+    out["portal_url"] = dep.metadata.get("portal_url", "")
+    _print(out)
+    return 0
+
+
+def _uninstall_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.templates import uninstall_agent_project
+
+    project_dir = _opt(opts, "dir", "d") or _need(positional, 0, "agent project directory")
+    res = uninstall_agent_project(
+        project_dir,
+        endpoint=_opt(opts, "endpoint"),
+        api_key=_opt(opts, "api-key"),
+        resource_group=_opt(opts, "resource-group"),
+        container_app_name=_opt(opts, "containerapp-name"),
+        delete_local="delete-local" in opts,
+        dry_run="dry-run" in opts,
+    )
+    _print(res)
+    return 0
+
+
+def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import start_local_mcp
+
+    project_dir = _opt(opts, "dir", "d") or (positional[0] if positional else None)
+    res = start_local_mcp(
+        project_dir=project_dir,
+        connections=opts.get("connection"),
+        policy_file=_opt(opts, "policy"),
+        host=_opt(opts, "host", default="127.0.0.1") or "127.0.0.1",
+        port=int(_opt(opts, "port", default="8000") or "8000"),
+        auth_mode=_opt(opts, "auth", default="none") or "none",
+        api_key=_opt(opts, "api-key"),
+        state_dir=_opt(opts, "state-dir"),
+        foreground="foreground" in opts,
+    )
+    _print(res)
+    return 0
+
+
+def _stop_cmd(opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import stop_local_mcp
+
+    _print(stop_local_mcp(state_dir=_opt(opts, "state-dir")))
+    return 0
+
+
+def _status_cmd(opts: dict[str, list[str]]) -> int:
+    from .agents.local_mcp import status_local_mcp
+
+    _print(status_local_mcp(state_dir=_opt(opts, "state-dir")))
+    return 0
+
+
+def _split_shell_line(line: str) -> list[str]:
+    tokens = shlex.split(line, posix=False)
+    cleaned: list[str] = []
+    for tok in tokens:
+        if len(tok) >= 2 and ((tok[0] == '"' and tok[-1] == '"') or (tok[0] == "'" and tok[-1] == "'")):
+            cleaned.append(tok[1:-1])
+        else:
+            cleaned.append(tok)
+    return cleaned
+
+
+def _interactive_shell() -> int:
+    sys.stdout.write(
+        "AgentFrontier Interactive Prompt\n"
+        "Run commands directly (e.g. 'create agent ...', 'add datasource ...', 'add task ...', "
+        "'add governance ...', 'create sample-db ...', 'deploy ...', 'help', 'exit').\n"
+    )
+    sys.stdout.flush()
+    while True:
+        try:
+            sys.stdout.write("agentfrontier> ")
+            sys.stdout.flush()
+            line = sys.stdin.readline()
+            if line == "":
+                sys.stdout.write("\n")
+                return 0
+            line = line.strip()
+        except (EOFError, KeyboardInterrupt):
+            sys.stdout.write("\n")
+            return 0
+        if not line:
+            continue
+        if line.lower() in ("exit", "quit", "q"):
+            return 0
+        if line.lower() in ("help", "?"):
+            sys.stdout.write(USAGE)
+            sys.stdout.flush()
+            continue
+        try:
+            tokens = _split_shell_line(line)
+        except ValueError as exc:
+            _err(f"parse error: {exc}")
+            continue
+        if tokens and tokens[0].lower() == "agentfrontier":
+            tokens = tokens[1:]
+        if not tokens:
+            continue
+        if tokens[0].lower() in ("shell", "prompt"):
+            _err("already inside the AgentFrontier interactive prompt")
+            continue
+        main(tokens)
 
 
 if __name__ == "__main__":  # pragma: no cover
