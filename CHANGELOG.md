@@ -7,6 +7,8 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## 0.6.0 (2026-12-17): Agentic Orchestration, Governed 1-to-1 MCP, Semantic Cache & Developer CLI
 
+Implements **spec-v1.11.0**.
+
 * **Agentic Framework & Multi-Platform Factory:** `AgentFactory` and `MultiAgentOrchestrator` supporting Microsoft Foundry, LangGraph, Google ADK, and AWS Agent SDK, with `FoundryMemoryManager` and `FoundryCacheStore`.
 * **Knowledge Graph NL2SQL & Hybrid Semantic Cache:** `MetadataKnowledgeGraph`, `HybridSemanticMatcher` (TF-IDF + character n-grams + canonical concepts), and `GovernedSessionSQL` policy rewriting.
 * **1-to-1 Dedicated MCP Server & Local MCP (`start` / `stop` / `status`):** `agentfrontier deploy-mcp`, `agentfrontier deploy`, `agentfrontier uninstall`, and local MCP server management for Claude Desktop and AI tools.
