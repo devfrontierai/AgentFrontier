@@ -335,9 +335,129 @@
             <strong>AgentFrontier™</strong> is a unified framework for building, governing, and deploying enterprise AI agents over live data.
             Its core pipeline connects to enterprise platforms, converts extracted metadata into canonical <strong>RawStream Envelopes</strong>, classifies sensitive fields, indexes schemas into a <strong>Metadata Knowledge Graph</strong>, enforces policy-rewritten queries (<code>GovernedSessionSQL</code>), caches NL2SQL plans with <strong>Hybrid Semantic Caching</strong>, and deploys 1-to-1 governed agents across clouds.
           </p>
-          <figure>
-            <img src="assets/agentfrontier_overview_architecture.jpg" alt="AgentFrontier Core Architecture Diagram" />
-            <figcaption>AgentFrontier™ Core Architecture: Developer &amp; AI Interfaces, Agentic Orchestration &amp; Deployment, RawStream-to-Knowledge-Graph &amp; Governance Pipeline, and Enterprise Platforms.</figcaption>
+          <figure style="padding:18px; overflow-x:auto;">
+            <svg viewBox="0 0 980 610" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AgentFrontier Framework Architecture" style="display:block; max-width:100%; height:auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent-2)" />
+                </marker>
+                <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+                </marker>
+              </defs>
+
+              <!-- Title -->
+              <text x="490" y="24" text-anchor="middle" fill="var(--text)" font-size="16" font-weight="700">AgentFrontier™ Framework Architecture</text>
+
+              <!-- LAYER 1: AgentFrontier Framework -->
+              <rect x="16" y="40" width="948" height="78" rx="10" fill="var(--surface-2)" stroke="var(--accent-2)" stroke-width="1.4" />
+              <text x="30" y="59" fill="var(--accent-2)" font-size="11.5" font-weight="700" letter-spacing="0.6">AGENTFRONTIER FRAMEWORK</text>
+              <g font-size="12.5" font-weight="600" fill="var(--text)" text-anchor="middle">
+                <rect x="30" y="68" width="215" height="38" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="137.5" y="91">AgentFrontier CLI</text>
+                <rect x="262" y="68" width="215" height="38" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="369.5" y="91">AgentFrontier SDK</text>
+                <rect x="494" y="68" width="215" height="38" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="601.5" y="91">AgentFrontier MCP</text>
+                <rect x="726" y="68" width="224" height="38" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="838" y="91">AgentFrontier Wizard</text>
+              </g>
+
+              <!-- Arrows L1 -> L2 -->
+              <line x1="220" y1="118" x2="220" y2="142" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="490" y1="118" x2="490" y2="142" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="760" y1="118" x2="760" y2="142" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+
+              <!-- LAYER 2: Core Components (Left) + Cloud & Agentic Platforms (Right) -->
+              <rect x="16" y="146" width="668" height="148" rx="10" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.4" />
+              <text x="30" y="166" fill="var(--accent-2)" font-size="11.5" font-weight="700" letter-spacing="0.6">CORE COMPONENTS</text>
+              <g font-size="12" font-weight="600" fill="var(--text)" text-anchor="middle">
+                <rect x="30" y="178" width="198" height="44" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="129" y="204">AgentFactory</text>
+                <rect x="244" y="178" width="198" height="44" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="343" y="204">Policy Evaluation</text>
+                <rect x="458" y="178" width="210" height="44" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="563" y="204">DataTransformers</text>
+
+                <rect x="30" y="236" width="198" height="44" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="129" y="262">KnowledgeGraphs</text>
+                <rect x="244" y="236" width="198" height="44" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="343" y="262">Artifact Factory</text>
+                <rect x="458" y="236" width="210" height="44" rx="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" />
+                <text x="563" y="262" fill="var(--accent-2)">Deploy Manager</text>
+              </g>
+
+              <!-- Deploy Manager -> Cloud & Agentic Platforms -->
+              <line x1="668" y1="258" x2="710" y2="258" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arrow-indigo)" />
+              <line x1="690" y1="258" x2="690" y2="184" stroke="var(--accent)" stroke-width="1.6" />
+              <line x1="690" y1="184" x2="710" y2="184" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-indigo)" />
+              <line x1="690" y1="221" x2="710" y2="221" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-indigo)" />
+
+              <rect x="714" y="146" width="250" height="148" rx="10" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.4" />
+              <text x="728" y="166" fill="var(--accent-2)" font-size="11" font-weight="700" letter-spacing="0.5">CLOUD &amp; AGENTIC PLATFORMS</text>
+              <g font-size="11.5" font-weight="600" fill="var(--text)">
+                <rect x="728" y="175" width="222" height="32" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="839" y="195" text-anchor="middle">Azure  →  Microsoft Foundry</text>
+                <rect x="728" y="213" width="222" height="32" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="839" y="233" text-anchor="middle">AWS  →  AWS Bedrock</text>
+                <rect x="728" y="251" width="222" height="32" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="839" y="271" text-anchor="middle">GCP  →  GCP Agents</text>
+              </g>
+
+              <!-- Arrows L2 -> L3 (Semantic Caching) -->
+              <line x1="220" y1="294" x2="220" y2="318" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="490" y1="294" x2="490" y2="318" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+
+              <!-- LAYER 3: Semantic Caching -->
+              <rect x="16" y="322" width="948" height="70" rx="10" fill="var(--callout-bg)" stroke="var(--accent-2)" stroke-width="1.4" />
+              <text x="30" y="341" fill="var(--accent-2)" font-size="11.5" font-weight="700" letter-spacing="0.6">SEMANTIC CACHING LAYER (BETWEEN CORE COMPONENTS &amp; CONNECTORS)</text>
+              <g font-size="12" fill="var(--text)" text-anchor="middle">
+                <rect x="30" y="349" width="448" height="33" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="254" y="370" font-weight="600">HybridSemanticMatcher (TF-IDF + Char N-Grams + Canonical Concepts)</text>
+                <rect x="494" y="349" width="456" height="33" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="722" y="370" font-weight="600">FoundryCacheStore &amp; MemoryCacheStore (Policy / Schema-Scoped TTL)</text>
+              </g>
+
+              <!-- Arrows L3 -> L4 -->
+              <line x1="254" y1="392" x2="254" y2="416" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="722" y1="392" x2="722" y2="416" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+
+              <!-- LAYER 4: Enterprise Agentic Connectors & Agentic Delta Monitors -->
+              <rect x="16" y="420" width="948" height="74" rx="10" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.4" />
+              <text x="30" y="439" fill="var(--accent-2)" font-size="11.5" font-weight="700" letter-spacing="0.6">AGENTIC CONNECTIVITY &amp; CHANGE CAPTURE</text>
+              <g font-size="12.5" font-weight="600" fill="var(--text)" text-anchor="middle">
+                <rect x="30" y="447" width="448" height="37" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="254" y="470">Enterprise Agentic Connectors</text>
+                <rect x="494" y="447" width="456" height="37" rx="7" fill="var(--surface)" stroke="var(--border)" stroke-width="1.2" />
+                <text x="722" y="470">Agentic Delta Monitors</text>
+              </g>
+
+              <!-- Arrows L4 -> L5 -->
+              <line x1="254" y1="494" x2="254" y2="518" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="722" y1="494" x2="722" y2="518" stroke="var(--accent-2)" stroke-width="1.6" marker-end="url(#arrow)" />
+
+              <!-- LAYER 5: Enterprise & Identity Platforms -->
+              <rect x="16" y="522" width="948" height="76" rx="10" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.4" />
+              <text x="30" y="541" fill="var(--accent-2)" font-size="11.5" font-weight="700" letter-spacing="0.6">ENTERPRISE &amp; IDENTITY PLATFORMS</text>
+              <g font-size="11" fill="var(--text)" text-anchor="middle">
+                <rect x="30" y="549" width="222" height="38" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.1" />
+                <text x="141" y="566" font-weight="600">Relational Databases</text>
+                <text x="141" y="580" fill="var(--muted)" font-size="10">PostgreSQL, MySQL, SQL Server, Oracle</text>
+
+                <rect x="262" y="549" width="222" height="38" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.1" />
+                <text x="373" y="566" font-weight="600">Data Warehouses &amp; Lakehouses</text>
+                <text x="373" y="580" fill="var(--muted)" font-size="10">Snowflake, Redshift, BigQuery, Databricks</text>
+
+                <rect x="494" y="549" width="222" height="38" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.1" />
+                <text x="605" y="566" font-weight="600">Data Catalogs</text>
+                <text x="605" y="580" fill="var(--muted)" font-size="10">Unity Catalog, OpenMetadata</text>
+
+                <rect x="726" y="549" width="224" height="38" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1.1" />
+                <text x="838" y="566" font-weight="600">Identity &amp; Storage</text>
+                <text x="838" y="580" fill="var(--muted)" font-size="10">Microsoft Entra ID, Okta, S3, ADLS, GCS</text>
+              </g>
+            </svg>
+            <figcaption>AgentFrontier™ 5-Layer Architecture (theme-adaptive vector diagram): Framework Interfaces, Core Components + Multi-Cloud Deploy Manager, Semantic Caching Layer, Agentic Connectors &amp; Delta Monitors, and Enterprise &amp; Identity Platforms.</figcaption>
           </figure>
           <div class="grid">
             <div class="card">
