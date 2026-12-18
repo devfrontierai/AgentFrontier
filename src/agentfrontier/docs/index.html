@@ -104,22 +104,41 @@
       outline: none;
     }
     .nav-search:focus { border-color: var(--accent-2); }
-    .nav-group { margin-bottom: 18px; }
+    .nav-group { margin-bottom: 20px; }
     .nav-group-title {
-      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.07em;
-      color: var(--muted);
-      margin: 0 0 6px 10px;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      margin: 0 0 8px 0;
+    }
+    .nav-group-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-2);
+      flex-shrink: 0;
+    }
+    .nav-children {
+      margin-left: 10px;
+      padding-left: 10px;
+      border-left: 1.5px solid var(--border);
     }
     .nav-link {
       display: block;
-      padding: 7px 10px;
-      border-radius: 7px;
+      padding: 6px 10px;
+      border-radius: 6px;
       color: var(--muted);
       text-decoration: none;
-      font-size: 13.5px;
+      font-size: 13.2px;
       font-weight: 500;
       margin-bottom: 2px;
       transition: background 0.15s ease, color 0.15s ease;
@@ -271,23 +290,29 @@
       </div>
       <input class="nav-search" id="navSearch" type="search" placeholder="Filter menu..." />
       <div class="nav-group">
-        <div class="nav-group-title">Getting Started</div>
-        <a class="nav-link" href="#overview">Overview &amp; Quickstart</a>
-        <a class="nav-link" href="#how-it-works">How it Works</a>
-        <a class="nav-link" href="#enterprise-platforms">Supported Enterprise Platforms</a>
+        <div class="nav-group-title"><span class="nav-group-dot"></span>Getting Started</div>
+        <div class="nav-children">
+          <a class="nav-link" href="#overview">Overview &amp; Quickstart</a>
+          <a class="nav-link" href="#how-it-works">How it Works</a>
+          <a class="nav-link" href="#enterprise-platforms">Supported Enterprise Platforms</a>
+        </div>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">Build &amp; Deploy</div>
-        <a class="nav-link" href="#sample-dbs">Sample Databases</a>
-        <a class="nav-link" href="#example-implementation">Example Implementation</a>
-        <a class="nav-link" href="#deploy-any-cloud">Deploy to Any Cloud</a>
-        <a class="nav-link" href="#ai-tools">AI Tools &amp; Local MCP</a>
+        <div class="nav-group-title"><span class="nav-group-dot"></span>Build &amp; Deploy</div>
+        <div class="nav-children">
+          <a class="nav-link" href="#sample-dbs">Sample Databases</a>
+          <a class="nav-link" href="#example-implementation">Example Implementation</a>
+          <a class="nav-link" href="#deploy-any-cloud">Deploy to Any Cloud</a>
+          <a class="nav-link" href="#ai-tools">AI Tools &amp; Local MCP</a>
+        </div>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">Developer Reference</div>
-        <a class="nav-link" href="#mcp-tools">MCP Tools and APIs</a>
-        <a class="nav-link" href="#sdk">Python SDK</a>
-        <a class="nav-link" href="#cli">CLI Reference</a>
+        <div class="nav-group-title"><span class="nav-group-dot"></span>Developer Reference</div>
+        <div class="nav-children">
+          <a class="nav-link" href="#mcp-tools">MCP Tools and APIs</a>
+          <a class="nav-link" href="#sdk">Python SDK</a>
+          <a class="nav-link" href="#cli">CLI Reference</a>
+        </div>
       </div>
     </aside>
 
@@ -295,7 +320,7 @@
       <header class="hero">
         <div class="hero-inner">
           <span class="hero-badge">DevFrontierAI™ &bull; AgentFrontier™ v0.6.1</span>
-          <h1>AgentFrontier™ SDK, CLI &amp; Governed Multi-Cloud MCP Framework</h1>
+          <h1>AgentFrontier™ SDK, CLI &amp; Governed Multi-Cloud Agent Framework</h1>
           <p>
             One governed data-access engine, Metadata Knowledge Graph NL2SQL, Hybrid Semantic Cache, and multi-cloud Agent Orchestration Framework
             for <strong>Microsoft Foundry</strong>, <strong>AWS Bedrock</strong>, <strong>Google Cloud Vertex AI</strong>, <strong>Claude Desktop</strong>, and <strong>Antigravity (AGY)</strong>.
@@ -306,6 +331,28 @@
       <main>
         <section id="overview">
           <h2>1. Overview &amp; Quickstart</h2>
+          <p>
+            <strong>AgentFrontier™</strong> is a unified framework for building, governing, and deploying enterprise AI agents over live data.
+            Its core pipeline connects to enterprise platforms, converts extracted metadata into canonical <strong>RawStream Envelopes</strong>, classifies sensitive fields, indexes schemas into a <strong>Metadata Knowledge Graph</strong>, enforces policy-rewritten queries (<code>GovernedSessionSQL</code>), caches NL2SQL plans with <strong>Hybrid Semantic Caching</strong>, and deploys 1-to-1 governed agents across clouds.
+          </p>
+          <figure>
+            <img src="assets/agentfrontier_overview_architecture.jpg" alt="AgentFrontier Core Architecture Diagram" />
+            <figcaption>AgentFrontier™ Core Architecture: Developer &amp; AI Interfaces, Agentic Orchestration &amp; Deployment, RawStream-to-Knowledge-Graph &amp; Governance Pipeline, and Enterprise Platforms.</figcaption>
+          </figure>
+          <div class="grid">
+            <div class="card">
+              <h4>RawStreams → Knowledge Graph Indexes</h4>
+              <p>Agentic connectors emit canonical <code>Envelope</code> records (<code>dataset</code>, <code>field</code>, <code>lineage</code>, <code>tag</code>, <code>principal</code>, <code>grant</code>). <code>MetadataKnowledgeGraph</code> indexes these into <code>MemoryGraphStore</code> or Neo4j so NL2SQL never scans live DBs for metadata.</p>
+            </div>
+            <div class="card">
+              <h4>Governance, Audit &amp; Secrets</h4>
+              <p><code>RuleClassifier</code> + <code>RulePDP</code> + <code>GovernedSessionSQL</code> rewrite SQL to enforce row filters and PII masking before execution, while hash-chained <code>Audit</code> logs and <code>AzureKeyVaultSecretResolver</code> protect credentials.</p>
+            </div>
+            <div class="card">
+              <h4>Orchestration &amp; Semantic Cache</h4>
+              <p><code>AgentFactory</code> &amp; <code>MultiAgentOrchestrator</code> (Supervisor, Pipeline, Router) pair with <code>LLMGateway</code>, <code>FoundryMemoryManager</code>, and <code>FoundryCacheStore</code> (<code>HybridSemanticMatcher</code>) to cut LLM token cost.</p>
+            </div>
+          </div>
           <p>
             After downloading <code>agentfrontier-0.6.1-py3-none-any.whl</code> or <code>agentfrontier-0.6.1.tar.gz</code> (or cloning from GitHub):
           </p>
