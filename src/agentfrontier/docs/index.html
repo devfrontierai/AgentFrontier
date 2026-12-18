@@ -390,52 +390,51 @@ agentfrontier docs --open</code></pre></div>
 
         <section id="enterprise-platforms">
           <h2>3. Supported Enterprise Platforms</h2>
-          <p>AgentFrontier™ supports 29 declarative enterprise connectors under <code>src/agentfrontier/spec/definitions/</code>. Inspect any connector's properties, auth methods, and read limits with <code>agentfrontier describe &lt;id&gt;</code>.</p>
+          <p>AgentFrontier™ provides declarative connectors for enterprise data, warehouse, lakehouse, catalog, identity, and storage platforms. Inspect any connector's properties, auth methods, and read capabilities via <code>agentfrontier describe &lt;connector&gt;</code>.</p>
           <table>
-            <thead><tr><th>Enterprise Category</th><th>Supported Platforms</th><th>Key Capabilities &amp; Governance</th></tr></thead>
+            <thead><tr><th>Platform Category</th><th>Supported Enterprise Platforms</th><th>Core Capabilities &amp; Governance</th></tr></thead>
             <tbody>
               <tr>
-                <td><strong>Relational Databases &amp; Data Warehouses</strong></td>
+                <td><strong>Relational Databases</strong></td>
                 <td>
-                  <span class="badge">postgresql</span><span class="badge">mysql</span><span class="badge">sqlserver</span><span class="badge">oracle</span>
-                  <span class="badge">snowflake</span><span class="badge">redshift</span><span class="badge">databricks_sql</span><span class="badge">sqlite</span>
+                  <span class="badge">PostgreSQL</span><span class="badge">MySQL</span><span class="badge">Microsoft SQL Server</span><span class="badge">Oracle Database</span><span class="badge">SQLite</span>
                 </td>
-                <td>Schema &amp; column metadata, lineage, tags/sensitivity classifications, Knowledge Graph NL2SQL, and policy-rewritten read-only SQL (<code>GovernedSessionSQL</code>).</td>
+                <td>Schema &amp; column metadata, foreign-key relationships, sensitivity classifications, Knowledge Graph NL2SQL, and policy-rewritten read-only SQL (<code>GovernedSessionSQL</code>).</td>
               </tr>
               <tr>
-                <td><strong>Cloud Lakehouses, Catalogs &amp; Metadata</strong></td>
+                <td><strong>Data Warehouses</strong></td>
                 <td>
-                  <span class="badge">bigquery</span><span class="badge">databricks</span><span class="badge">unity_catalog</span><span class="badge">openmetadata</span><span class="badge">dbt</span>
+                  <span class="badge">Snowflake</span><span class="badge">Amazon Redshift</span><span class="badge">Databricks SQL</span><span class="badge">Google BigQuery</span>
                 </td>
-                <td>Catalog &amp; dataset discovery, column-level lineage, business glossary tags, and governed sampling.</td>
+                <td>Warehouse metadata extraction, query lineage, tag/classification sync, and governed analytical SQL execution.</td>
               </tr>
               <tr>
-                <td><strong>Search, Vector &amp; Graph Stores</strong></td>
+                <td><strong>Lakehouses</strong></td>
                 <td>
-                  <span class="badge">elasticsearch</span><span class="badge">opensearch</span><span class="badge">weaviate</span><span class="badge">neo4j</span>
+                  <span class="badge">Databricks Lakehouse</span><span class="badge">dbt</span>
                 </td>
-                <td>Index/collection metadata extraction, knowledge graph sink &amp; traversal, and semantic retrieval integration.</td>
+                <td>Lakehouse table discovery, dbt model &amp; column-level lineage extraction, and incremental envelope sync.</td>
               </tr>
               <tr>
-                <td><strong>Streaming, Telemetry &amp; APIs</strong></td>
+                <td><strong>Data Catalogs</strong></td>
                 <td>
-                  <span class="badge">confluent_schema_registry</span><span class="badge">prometheus</span><span class="badge">openapi</span><span class="badge">mcp</span>
+                  <span class="badge">Databricks Unity Catalog</span><span class="badge">OpenMetadata</span>
                 </td>
-                <td>Event schema governance, metrics inspection, OpenAPI tool bridging, and downstream MCP federation.</td>
+                <td>Centralized catalog &amp; glossary metadata sync, governance tag propagation, and lineage indexing into <code>MetadataKnowledgeGraph</code>.</td>
               </tr>
               <tr>
-                <td><strong>Identity, Access &amp; Collaboration</strong></td>
+                <td><strong>Identity Platforms</strong></td>
                 <td>
-                  <span class="badge">entra_id</span><span class="badge">okta</span><span class="badge">google_directory</span><span class="badge">slack</span>
+                  <span class="badge">Microsoft Entra ID</span><span class="badge">Okta</span><span class="badge">Google Workspace Directory</span>
                 </td>
-                <td>Principal/group extraction, effective grant &amp; delegation authority graphs (<code>agentfrontier authority</code>), and enterprise identity federation.</td>
+                <td>Principal, group, and delegation extraction into <code>AuthorityGraph</code> (<code>agentfrontier authority</code>) plus Entra ID JWT/Managed Identity authentication.</td>
               </tr>
               <tr>
-                <td><strong>Object Storage &amp; Local Files</strong></td>
+                <td><strong>Object Storage &amp; Files</strong></td>
                 <td>
-                  <span class="badge">s3</span><span class="badge">adls</span><span class="badge">gcs</span><span class="badge">local_files</span>
+                  <span class="badge">Amazon S3</span><span class="badge">Azure Data Lake Storage (ADLS)</span><span class="badge">Google Cloud Storage (GCS)</span><span class="badge">Local Files</span>
                 </td>
-                <td>CSV/JSONL/Parquet discovery, partitioned envelope sinks, and incremental change tracking.</td>
+                <td>CSV, JSONL, and Parquet discovery, partitioned <code>RawStream</code> envelope sinks, and incremental change checkpoints.</td>
               </tr>
             </tbody>
           </table>
