@@ -21,21 +21,22 @@ Each source is one JSON definition. There is no per-source code.
 
 | Definition | Protocol | Reads | Verification |
 |---|---|---|---|
-| `postgresql` | sql | Databases, schemas, tables and views, columns, keys, indexes, routines, view lineage, roles, grants, policies, statistics. Variants: CockroachDB and Aurora; an older-version overlay (`postgresql.pre10.json`) | Live on 9.6, 11, 14 and 17 |
+| `postgresql` | sql | Databases, schemas, tables and views, columns, keys, indexes, routines, view lineage, roles, grants, policies, statistics, security labels (`SECURITY LABEL`) as tags. Variants: CockroachDB and Aurora; an older-version overlay (`postgresql.pre10.json`) | Live on 9.6, 11, 14 and 17 |
 | `mysql` | sql | Databases, tables and views, columns, keys, indexes, routines, view lineage (from 8.0.13), users, grants. Variant: MariaDB | Live on 8.4 |
-| `oracle` | sql | Schemas, tables and views, columns, keys, indexes, routines, view lineage, users and roles, grants, policies, statistics. Variant: Autonomous | Live on 23 Free |
+| `oracle` | sql | Schemas, tables and views, columns, keys, indexes, routines, view lineage, users and roles, grants, policies, statistics, annotations as tags (23 and later). Variant: Autonomous | Live on 23 Free |
 | `sqlite` | sql | Tables and views, columns, keys, indexes | Fixture |
-| `sqlserver` | sql | Databases, schemas, tables and views, columns, keys, indexes, lineage, principals, grants, policies | Not run |
+| `sqlserver` | sql | Databases, schemas, tables and views, columns, keys, indexes, lineage, principals, grants, policies, sensitivity classifications as tags (extended properties before 2019) | Not run |
 | `snowflake` | sql | Databases, schemas, tables and views, columns, keys, lineage, grants, policies, tags, query history as usage (incremental) | Not run |
-| `redshift` | sql | Extends `postgresql`. A PostgreSQL connection that answers as Redshift switches to this definition | Not run |
+| `redshift` | sql | Extends `postgresql`, without its security labels. A PostgreSQL connection that answers as Redshift switches to this definition | Not run |
 | `bigquery` | http | Projects, datasets, tables, columns, access entries, job history as usage (incremental) | Fixture |
 | `databricks` | http | Jobs and notebooks as routines, SQL query history as usage (incremental). Tables and lineage come from `unity_catalog` on the same workspace | Fixture |
+| `databricks_sql` | sql | Catalogs, schemas, tables and views, columns, keys, tags, grants, view definitions, samples, ad hoc queries; lineage and usage from system tables when readable (extra `databricks`) | Live on Databricks Free Edition |
 | `unity_catalog` | http | Catalogs, schemas, tables, columns, table lineage | Fixture |
 | `elasticsearch`, `opensearch` | http | Indices, mappings as fields, samples | Fixture (OpenSearch shares Elasticsearch's path) |
 | `entra_id` | http | Users, groups, members, service principals, directory roles and role assignments, app role assignments, delegated permission grants | Fixture |
 | `google_directory` | http | Users, groups, members, org units, roles, role assignments | Fixture |
 | `okta` | http | Users, groups, members, apps, app user and group assignments | Fixture |
-| `openmetadata` | http | Databases, schemas, tables and views, columns from an OpenMetadata catalog | Fixture |
+| `openmetadata` | http | Databases, schemas, tables and views, columns, table and column tags from an OpenMetadata catalog | Fixture |
 | `openapi` | http | An OpenAPI 3 JSON document: operations as endpoints with their parameters, schemas with their properties | Fixture |
 | `confluent_schema_registry` | http | Schema Registry subjects, the fields of their latest Avro schemas | Fixture |
 | `prometheus` | http | Metrics with type, help and unit, the label names of their series | Fixture |
