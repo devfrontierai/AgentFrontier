@@ -1,225 +1,524 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgentFrontier™ v0.6.1 — Complete Developer Documentation | DevFrontierAI™</title>
+  <title>AgentFrontier™ v0.6.1 — Enterprise Developer Documentation | DevFrontierAI™</title>
   <style>
     :root {
-      --bg: #0b1020; --surface: #121a30; --surface-2: #192340;
-      --border: #28355c; --text: #e6ecf7; --muted: #9eb0d1;
-      --accent: #4f9cf9; --accent-2: #22d3ee; --green: #34d399;
+      --bg: #0b1020;
+      --sidebar-bg: #0f1629;
+      --surface: #121b33;
+      --surface-2: #192442;
+      --border: #263459;
+      --text: #e6edf8;
+      --muted: #9aaece;
+      --accent: #3b82f6;
+      --accent-2: #22d3ee;
+      --code-bg: #070b15;
+      --code-text: #dbeafe;
+      --badge-bg: rgba(34, 211, 238, 0.14);
+      --badge-border: rgba(34, 211, 238, 0.4);
+      --callout-bg: rgba(59, 130, 246, 0.1);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --sidebar-bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --accent-2: #0891b2;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --badge-bg: #ecfeff;
+      --badge-border: #a5f3fc;
+      --callout-bg: #eff6ff;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
-    header { background: linear-gradient(135deg, #0f172a 0%, #172554 55%, #0e7490 100%); border-bottom: 1px solid var(--border); padding: 44px 24px; }
-    .container { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-    .brand-badge { display: inline-block; background: rgba(79,156,249,0.16); border: 1px solid rgba(79,156,249,0.45); color: var(--accent-2); padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
-    h1 { margin: 14px 0 10px; font-size: 34px; line-height: 1.2; }
-    .subtitle { color: #cbd5e1; font-size: 16.5px; max-width: 820px; }
-    nav { background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
-    nav .container { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 20px; }
-    nav a { color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500; }
-    nav a:hover { color: var(--accent-2); }
-    main { padding: 34px 0 64px; }
-    section { margin-bottom: 46px; }
-    h2 { font-size: 23px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 18px; color: #fff; }
-    h3 { font-size: 17.5px; color: var(--accent-2); margin-top: 22px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
-    .card h4 { margin: 0 0 8px; color: var(--accent); font-size: 16px; }
-    pre { background: #070b16; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 13px; color: #dbeafe; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.91em; color: #93c5fd; }
-    table { width: 100%; border-collapse: collapse; margin: 14px 0; background: var(--surface); border-radius: 8px; overflow: hidden; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      display: flex;
+      min-height: 100vh;
+    }
+    /* Sidebar */
+    aside {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--border);
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      overflow-y: auto;
+      padding: 20px 16px 32px;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-title { font-size: 16px; font-weight: 700; color: var(--text); }
+    .brand-sub { font-size: 11px; color: var(--accent-2); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+    .theme-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--accent-2); }
+    .nav-search {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    .nav-group { margin-bottom: 16px; }
+    .nav-group-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 6px 8px;
+    }
+    .nav-link {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 6px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      margin-bottom: 2px;
+    }
+    .nav-link:hover, .nav-link.active {
+      background: var(--surface-2);
+      color: var(--accent-2);
+    }
+    /* Main Content */
+    .main-wrap {
+      margin-left: 280px;
+      flex: 1;
+      min-width: 0;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0e7490 100%);
+      color: #ffffff;
+      padding: 44px 42px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #e0f2fe;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .hero h1 { margin: 12px 0 8px; font-size: 32px; line-height: 1.2; }
+    .hero p { margin: 0; color: #cbd5e1; max-width: 820px; font-size: 16px; }
+    main { max-width: 1040px; padding: 34px 42px 64px; }
+    section { margin-bottom: 52px; scroll-margin-top: 20px; }
+    h2 {
+      font-size: 23px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 16px;
+      color: var(--text);
+    }
+    h3 { font-size: 17px; color: var(--accent-2); margin: 22px 0 10px; }
+    p { color: var(--muted); }
+    strong { color: var(--text); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 14px 0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin: 14px 0; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .card h4 { margin: 0 0 8px; color: var(--accent); font-size: 15.5px; }
+    .callout {
+      background: var(--callout-bg);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent-2);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    .code-wrap { position: relative; margin: 10px 0 16px; }
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #e2e8f0;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.2); }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.5;
+      margin: 0;
+    }
+    code { font-family: "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; color: var(--accent-2); }
+    pre code { color: inherit; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
     th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13.5px; vertical-align: top; }
-    th { background: var(--surface-2); color: var(--accent-2); }
-    footer { border-top: 1px solid var(--border); background: var(--surface); padding: 26px 20px; color: var(--muted); font-size: 13px; }
+    th { background: var(--surface-2); color: var(--accent-2); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      background: var(--badge-bg);
+      border: 1px solid var(--badge-border);
+      color: var(--accent-2);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      margin: 2px 4px 2px 0;
+    }
+    figure {
+      margin: 16px 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: var(--shadow);
+    }
+    figure img { width: 100%; height: auto; border-radius: 6px; display: block; }
+    figcaption { margin-top: 8px; font-size: 12.5px; color: var(--muted); text-align: center; }
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 24px 42px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 900px) {
+      aside { position: static; width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .main-wrap { margin-left: 0; }
+      main, .hero, footer { padding-left: 20px; padding-right: 20px; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div class="container">
-      <span class="brand-badge">DevFrontierAI™ &bull; AgentFrontier™ v0.6.1</span>
+  <aside>
+    <div class="brand">
+      <div>
+        <div class="brand-sub">DevFrontierAI™</div>
+        <div class="brand-title">AgentFrontier™ v0.6.1</div>
+      </div>
+      <button class="theme-btn" id="themeToggle" type="button">Light / Dark</button>
+    </div>
+    <input class="nav-search" id="navSearch" type="search" placeholder="Filter menu..." />
+    <div class="nav-group">
+      <div class="nav-group-title">Getting Started</div>
+      <a class="nav-link" href="#overview">Overview &amp; Install</a>
+      <a class="nav-link" href="#three-ways">3 Ways to Use</a>
+      <a class="nav-link" href="#datasources">29 Supported Data Sources</a>
+      <a class="nav-link" href="#sample-dbs">12 Sample PostgreSQL DBs</a>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">Enterprise Walkthroughs</div>
+      <a class="nav-link" href="#foundry-walkthrough">Microsoft Foundry E2E Guide</a>
+      <a class="nav-link" href="#multi-cloud">3-Cloud Deploy (Foundry, AWS, GCP)</a>
+      <a class="nav-link" href="#ai-tools">Claude, Antigravity &amp; Cursor</a>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">Reference</div>
+      <a class="nav-link" href="#mcp-tools">Front-Facing MCP Tools &amp; APIs</a>
+      <a class="nav-link" href="#sdk">Python SDK Embedding</a>
+      <a class="nav-link" href="#cli">Complete CLI Reference</a>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="hero">
+      <span class="hero-badge">DevFrontierAI™ &bull; AgentFrontier™ v0.6.1 Enterprise Docs</span>
       <h1>AgentFrontier™ SDK, CLI &amp; Governed Multi-Cloud MCP Platform</h1>
-      <p class="subtitle">
-        Build, govern, cache, and deploy AI agents across <strong>Microsoft Foundry</strong>, <strong>AWS Bedrock</strong>, and
-        <strong>Google Cloud Vertex AI (ADK)</strong>, or expose live databases locally to <strong>Claude Desktop</strong>,
-        <strong>Antigravity (AGY)</strong>, and <strong>Cursor</strong> via MCP.
+      <p>
+        One governed data-access engine, Metadata Knowledge Graph NL2SQL, Hybrid Semantic Cache, and multi-platform Agent Orchestration SDK
+        for <strong>Microsoft Foundry</strong>, <strong>AWS Bedrock</strong>, <strong>Google Cloud Vertex AI</strong>, <strong>Claude Desktop</strong>, and <strong>Antigravity (AGY)</strong>.
       </p>
-    </div>
-  </header>
+    </header>
 
-  <nav>
-    <div class="container">
-      <a href="#install">Install &amp; Open Docs</a>
-      <a href="#three-ways">3 Ways to Use</a>
-      <a href="#ai-tools">Claude, Antigravity &amp; AI Tools</a>
-      <a href="#clouds">3-Cloud Deploy (Foundry, AWS, GCP)</a>
-      <a href="#sample-dbs">12 Sample PostgreSQL DBs</a>
-      <a href="#wizard">Wizard Walkthrough</a>
-      <a href="#mcp-tools">MCP Tools &amp; APIs</a>
-      <a href="#sdk">Python SDK</a>
-      <a href="#cli">CLI Reference</a>
-    </div>
-  </nav>
-
-  <main class="container">
-    <section id="install">
-      <h2>1. Download, Install &amp; Open Local Browser Docs</h2>
-      <p>After downloading <code>agentfrontier-0.6.1-py3-none-any.whl</code> or <code>agentfrontier-0.6.1.tar.gz</code> (or cloning from GitHub):</p>
-      <pre># Install wheel with PostgreSQL + Local MCP server extras
+    <main>
+      <section id="overview">
+        <h2>1. Overview &amp; Post-Download Installation</h2>
+        <p>
+          After downloading <code>agentfrontier-0.6.1-py3-none-any.whl</code> or <code>agentfrontier-0.6.1.tar.gz</code> (or cloning from GitHub):
+        </p>
+        <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># Install binary wheel with Local MCP + PostgreSQL support (recommended)
 pip install "agentfrontier-0.6.1-py3-none-any.whl[mcp,postgres]"
 
-# Or install from .tar.gz source archive
+# Or install from source tarball (.tar.gz)
 pip install "agentfrontier-0.6.1.tar.gz[mcp,postgres]"
 
 # Open this complete HTML documentation in your browser anytime:
-agentfrontier docs --open</pre>
-      <p>Running <code>agentfrontier docs</code> prints the exact local <code>file:///...</code> browser URL to this installed HTML documentation and the bundled Quick Developer Guide PDF.</p>
-    </section>
-
-    <section id="three-ways">
-      <h2>2. Three Ways to Use AgentFrontier™</h2>
-      <div class="grid">
-        <div class="card">
-          <h4>Way 1: CLI &amp; Interactive Prompt</h4>
-          <p>Run <code>scripts\agentfrontier.bat</code> (Windows), <code>scripts/agentfrontier.sh</code> (Linux/macOS), or <code>agentfrontier</code> with no arguments to launch the interactive <code>agentfrontier&gt;</code> prompt.</p>
+agentfrontier docs --open</code></pre></div>
+        <div class="callout">
+          <strong>Local Browser Link:</strong> Running <code>agentfrontier docs</code> prints the exact local <code>file:///...</code> path to this HTML documentation and the bundled <code>AgentFrontier_Quick_Developer_Guide.pdf</code>. Passing <code>--open</code> launches it in your default browser immediately.
         </div>
-        <div class="card">
-          <h4>Way 2: Generalized 3-Step Wizard</h4>
-          <p>Run <code>sampleagents\create_any_agent.bat</code>, <code>./sampleagents/create_any_agent.sh</code>, or <code>agentfrontier wizard</code> to select 1–12 PostgreSQL sample DBs, configure governance, inspect the visual architecture, and deploy.</p>
+      </section>
+
+      <section id="three-ways">
+        <h2>2. Three Ways to Use AgentFrontier™</h2>
+        <div class="grid">
+          <div class="card">
+            <h4>Way 1: CLI &amp; Interactive Prompt</h4>
+            <p>Run <code>scripts\agentfrontier.bat</code> (Windows), <code>scripts/agentfrontier.sh</code> (Linux/macOS), or <code>agentfrontier</code> with no arguments to launch the interactive <code>agentfrontier&gt;</code> shell.</p>
+          </div>
+          <div class="card">
+            <h4>Way 2: Generalized 3-Step Wizard</h4>
+            <p>Run <code>sampleagents\create_any_agent.bat</code>, <code>./sampleagents/create_any_agent.sh</code>, or <code>agentfrontier wizard</code> to pick 1–12 PostgreSQL sample DBs, govern, view architecture, and deploy.</p>
+          </div>
+          <div class="card">
+            <h4>Way 3: Direct Python SDK</h4>
+            <p><code>import agentfrontier</code> in Python to orchestrate agents across <code>MICROSOFT_FOUNDRY</code>, <code>AWS_BEDROCK</code>, and <code>GOOGLE_CLOUD</code> with Knowledge Graph NL2SQL and <code>GovernedSessionSQL</code>.</p>
+          </div>
         </div>
-        <div class="card">
-          <h4>Way 3: Direct Python SDK</h4>
-          <p><code>import agentfrontier</code> inside any Python app to use <code>AgentFactory</code>, <code>MultiAgentOrchestrator</code>, <code>MetadataKnowledgeGraph</code>, <code>FoundryCacheStore</code>, and <code>GovernedSessionSQL</code>.</p>
+      </section>
+
+      <section id="datasources">
+        <h2>3. Supported Data Sources (29 Built-in Connectors)</h2>
+        <p>AgentFrontier™ ships 29 declarative connector definitions under <code>src/agentfrontier/spec/definitions/</code>. Inspect any connector with <code>agentfrontier describe &lt;type&gt;</code> and <code>agentfrontier capabilities &lt;type&gt;</code>.</p>
+        <table>
+          <thead><tr><th>Protocol / Category</th><th>Connector IDs</th><th>Capabilities</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>SQL Databases &amp; Warehouses (8)</strong></td>
+              <td>
+                <span class="badge">postgresql</span><span class="badge">mysql</span><span class="badge">sqlserver</span><span class="badge">oracle</span>
+                <span class="badge">snowflake</span><span class="badge">redshift</span><span class="badge">databricks_sql</span><span class="badge">sqlite</span>
+              </td>
+              <td>Metadata extraction, lineage, tags/classifications, governed read-only SQL (<code>GovernedSessionSQL</code>), NL2SQL via Knowledge Graph.</td>
+            </tr>
+            <tr>
+              <td><strong>HTTP / Catalog / Vector / Identity (16)</strong></td>
+              <td>
+                <span class="badge">bigquery</span><span class="badge">databricks</span><span class="badge">unity_catalog</span><span class="badge">openmetadata</span>
+                <span class="badge">elasticsearch</span><span class="badge">opensearch</span><span class="badge">weaviate</span><span class="badge">neo4j</span>
+                <span class="badge">confluent_schema_registry</span><span class="badge">prometheus</span><span class="badge">openapi</span><span class="badge">mcp</span>
+                <span class="badge">entra_id</span><span class="badge">okta</span><span class="badge">google_directory</span><span class="badge">slack</span>
+              </td>
+              <td>Catalog &amp; schema sync, vector/search indexes, identity/authority graphs, API &amp; MCP federation.</td>
+            </tr>
+            <tr>
+              <td><strong>Files &amp; Object Storage (5)</strong></td>
+              <td>
+                <span class="badge">s3</span><span class="badge">adls</span><span class="badge">gcs</span><span class="badge">local_files</span><span class="badge">dbt</span>
+              </td>
+              <td>CSV/JSONL/Parquet discovery, dbt model &amp; lineage extraction, partitioned envelope sinks.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="sample-dbs">
+        <h2>4. Built-in PostgreSQL Sample Databases (12 Domains)</h2>
+        <p>Provision any domain on Cloud PostgreSQL (Azure/AWS/GCP) or Local PostgreSQL using <code>agentfrontier create sample-db --domain &lt;domain&gt;</code> or <code>agentfrontier wizard</code>:</p>
+        <table>
+          <thead><tr><th>#</th><th>Domain</th><th>Default DB</th><th>Sample Tables &amp; Use Case</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>hospital-claims</code></td><td><code>hospital_claims_sample</code></td><td><code>patients</code>, <code>visits</code>, <code>claims</code> — Visit-to-claim reconciliation &amp; mismatch alerts</td></tr>
+            <tr><td>2</td><td><code>banking-loan</code></td><td><code>banking_loan_sample</code></td><td><code>customers</code>, <code>loan_applications</code>, <code>repayments</code> — Loan risk &amp; arrears monitoring</td></tr>
+            <tr><td>3</td><td><code>banking-credit-card</code></td><td><code>banking_credit_card</code></td><td><code>cardholders</code>, <code>credit_cards</code>, <code>card_transactions</code> — Card recommendations &amp; default risk</td></tr>
+            <tr><td>4</td><td><code>airline-booking</code></td><td><code>airline_booking_sample</code></td><td><code>flights</code>, <code>passengers</code>, <code>bookings</code> — Disruption rebooking &amp; fare analysis</td></tr>
+            <tr><td>5</td><td><code>ecommerce-orders</code></td><td><code>ecommerce_orders_sample</code></td><td><code>customers</code>, <code>orders</code>, <code>shipments</code> — Order fulfillment &amp; delayed shipment tracking</td></tr>
+            <tr><td>6</td><td><code>hr-payroll</code></td><td><code>hr_payroll_sample</code></td><td><code>employees</code>, <code>payroll_runs</code> — Payroll audit &amp; pending approvals</td></tr>
+            <tr><td>7</td><td><code>insurance-policy</code></td><td><code>insurance_policy_sample</code></td><td><code>policyholders</code>, <code>policies</code>, <code>policy_renewals</code> — Renewal risk &amp; coverage insights</td></tr>
+            <tr><td>8</td><td><code>supply-chain-inventory</code></td><td><code>supply_chain_sample</code></td><td><code>suppliers</code>, <code>inventory_items</code>, <code>inventory_shipments</code> — Low-stock &amp; ETA risk</td></tr>
+            <tr><td>9</td><td><code>telecom-billing</code></td><td><code>telecom_billing_sample</code></td><td><code>subscribers</code>, <code>usage_records</code>, <code>telecom_invoices</code> — Roaming overages &amp; overdue bills</td></tr>
+            <tr><td>10</td><td><code>real-estate-lease</code></td><td><code>real_estate_sample</code></td><td><code>properties</code>, <code>tenants</code>, <code>lease_payments</code> — Delinquent rent &amp; occupancy</td></tr>
+            <tr><td>11</td><td><code>saas-subscriptions</code></td><td><code>saas_billing_sample</code></td><td><code>saas_accounts</code>, <code>subscriptions</code>, <code>subscription_invoices</code> — Seat utilization &amp; churn</td></tr>
+            <tr><td>12</td><td><code>fraud-aml</code></td><td><code>fraud_aml_sample</code></td><td><code>monitored_accounts</code>, <code>wire_transfers</code>, <code>aml_alerts</code> — Cross-border wire &amp; AML alerts</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="foundry-walkthrough">
+        <h2>5. Complete Reference Example: Microsoft Foundry End-to-End</h2>
+        <p>This walkthrough shows how the Wizard deploys a governed conversational agent (<code>banking-creditcard-analyst</code>) with its dedicated 1-to-1 <code>agentfrontier-mcp</code> Container App and Azure PostgreSQL + Key Vault.</p>
+
+        <figure>
+          <img src="assets/architecture_cloud.jpg" alt="AgentFrontier Microsoft Foundry Cloud Architecture" />
+          <figcaption>End-to-end Microsoft Foundry architecture: Users/Agents connect to Foundry, which invokes the dedicated 1-to-1 AgentFrontier MCP Container App backed by Entra ID, Key Vault, Knowledge Graph, Semantic Cache, and PostgreSQL.</figcaption>
+        </figure>
+
+        <h3>Step 1 — Select Sample PostgreSQL DB &amp; Seed on Azure PostgreSQL</h3>
+        <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>$ agentfrontier wizard
+=== STEP 1: Select Sample PostgreSQL Databases &amp; Deploy ===
+Select 1, 2, or more databases: 3
+PostgreSQL target environment (cloud|local) [cloud]: cloud
+Cloud PostgreSQL Host: devfrontier-pg-recon-8954.postgres.database.azure.com
+Azure Key Vault URL: https://devfrontier-kv-8954.vault.azure.net/
+Key Vault secret name: pg-password
+Deploy and seed selected sample database(s) in PostgreSQL now? (y/n) [y]: y
+  -&gt; Ready: banking_credit_card on devfrontier-pg-recon-8954.postgres.database.azure.com</code></pre></div>
+
+        <h3>Step 2 — Task Spec, Governance &amp; Visual Architecture</h3>
+        <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>=== STEP 2: Agent Specification, Governance &amp; Architecture ===
+What do you want your agent to do with this data?
+&gt; Analyze cardholders at risk of credit card payment default and recommend card usage/offers
+Agent name: banking-creditcard-analyst
+Target cloud/platform: microsoft_foundry
+
+======================================================================
+               AgentFrontier Visual Architecture Plan
+======================================================================
+  [User / Client]  (type=conversational, auth=entra)
+         |
+         v
+  [microsoft_foundry: banking-creditcard-analyst]
+     Orchestration : single / strategy=single
+         |
+         v  (MCP over HTTPS + Foundry Project Connection)
+  [Dedicated 1-to-1 AgentFrontier MCP: banking-creditcard-analyst-mcp]
+     Knowledge Graph    : Auto-indexed schema across 1 DB(s)
+     Semantic Cache     : FoundryCacheStore (TTL 3600s)
+     Governance Policy  : 1 rule(s) (masks email, phone, card_number_last4, ssn)
+     Secret Resolution  : Azure Key Vault: https://devfrontier-kv-8954.vault.azure.net/
+         |
+  |-- [banking_creditcard_pg] postgresql://devfrontier-pg-recon-8954.postgres.database.azure.com:5432/banking_credit_card
+======================================================================</code></pre></div>
+
+        <h3>Step 3 — Unified Deployment &amp; Live Foundry Playground UX</h3>
+        <p>Step 3 automatically deploys the 1-to-1 <code>banking-creditcard-analyst-mcp</code> Container App, creates the Foundry Project Connection (<code>banking-creditcard-analyst-mcp-conn</code>), and deploys the Foundry Agent:</p>
+        <div class="grid-2">
+          <figure>
+            <img src="assets/foundry_agents_list.png" alt="Microsoft Foundry Agents List UI" />
+            <figcaption>Microsoft Foundry Agents view showing deployed agents ready to open in Playground.</figcaption>
+          </figure>
+          <figure>
+            <img src="assets/foundry_playground.png" alt="Microsoft Foundry Playground Execution" />
+            <figcaption>Foundry Playground executing governed AgentFrontier MCP tool calls against PostgreSQL.</figcaption>
+          </figure>
         </div>
-      </div>
-    </section>
+        <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># Verified live response from Microsoft Foundry Playground:
+"The available data source is banking_creditcard_pg.
+Currently, there is one credit card user identified at high risk of default:
+- Holder: Lucas Meyer (Email: masked for privacy, Phone: masked for privacy)
+- Card ID: CC-4002 (Gold) | Credit Limit: $8000 | Balance: $7600 | Utilization: 95% | Flagged Tx: 1"</code></pre></div>
+      </section>
 
-    <section id="ai-tools">
-      <h2>3. Using AgentFrontier™ with Claude Desktop, Antigravity (AGY) &amp; AI Tools</h2>
-      <p>Start a local governed Streamable HTTP MCP server for any agent project or database connection JSON:</p>
-      <pre># 1. Start local AgentFrontier MCP endpoint
-agentfrontier start --dir tmp/agentfrontier/my-agent --port 8000 --auth none
+      <section id="multi-cloud">
+        <h2>6. Multi-Cloud Deployment (Microsoft Foundry, AWS Bedrock, Google Cloud)</h2>
+        <table>
+          <thead><tr><th>Cloud Platform</th><th>Platform Flag</th><th>Artifacts &amp; Integration</th><th>Deploy Command</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>Microsoft Foundry</strong></td>
+              <td><code>microsoft_foundry</code></td>
+              <td>Foundry v2.0 Agent + 1-to-1 <code>&lt;agent&gt;-mcp</code> Container App + <code>custom_MCP</code> Project Connection + Azure Key Vault</td>
+              <td><code>agentfrontier deploy &lt;dir&gt; --platform microsoft_foundry --resource-group devfrontierai --endpoint &lt;url&gt;</code></td>
+            </tr>
+            <tr>
+              <td><strong>AWS Bedrock</strong></td>
+              <td><code>aws_bedrock</code> / <code>aws_agent_sdk</code></td>
+              <td><code>aws_agent_sdk.manifest.json</code> (`bedrock-agent` + OpenAPI MCP Bridge + Secrets Manager ARN) + 1-to-1 MCP bundle</td>
+              <td><code>agentfrontier deploy &lt;dir&gt; --platform aws_bedrock --endpoint https://bedrock-agent.us-east-1.amazonaws.com</code></td>
+            </tr>
+            <tr>
+              <td><strong>Google Cloud Vertex AI</strong></td>
+              <td><code>google_cloud</code> / <code>google_adk</code></td>
+              <td><code>google_adk.manifest.json</code> (`aiplatform.googleapis.com` Vertex AI Agent Engine + Cloud Run MCP bundle)</td>
+              <td><code>agentfrontier deploy &lt;dir&gt; --platform google_cloud --endpoint https://us-central1-aiplatform.googleapis.com</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
-# 2. Check status &amp; URL
-agentfrontier status
-
-# 3. Stop when done
-agentfrontier stop</pre>
-      <div class="grid">
-        <div class="card">
-          <h4>Claude Desktop (<code>claude_desktop_config.json</code>)</h4>
-          <pre>{
+      <section id="ai-tools">
+        <h2>7. Claude Desktop, Antigravity (AGY) &amp; Cursor Local MCP</h2>
+        <p>Run a local Streamable HTTP MCP endpoint for any agent project or connection file:</p>
+        <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>agentfrontier start --dir tmp/agentfrontier/banking-creditcard-analyst --port 8000 --auth none
+agentfrontier status     # Shows PID, /health URL, /mcp URL, and mcpServers JSON
+agentfrontier stop</code></pre></div>
+        <div class="grid-2">
+          <div class="card">
+            <h4>Claude Desktop (<code>claude_desktop_config.json</code>)</h4>
+            <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>{
   "mcpServers": {
     "agentfrontier": {
       "url": "http://127.0.0.1:8000/mcp",
       "transport": "streamable-http"
     }
   }
-}</pre>
-        </div>
-        <div class="card">
-          <h4>Antigravity (AGY) &amp; Cursor MCP Config</h4>
-          <pre>{
+}</code></pre></div>
+          </div>
+          <div class="card">
+            <h4>Antigravity (AGY) &amp; Cursor MCP Config</h4>
+            <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>{
   "mcpServers": {
     "agentfrontier": {
       "serverUrl": "http://127.0.0.1:8000/mcp",
       "headers": {}
     }
   }
-}</pre>
+}</code></pre></div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="clouds">
-      <h2>4. Multi-Cloud Build &amp; Deployment (Microsoft Foundry, AWS Bedrock, Google Cloud)</h2>
-      <table>
-        <thead>
-          <tr><th>Cloud Platform</th><th>Platform Flag / Enum</th><th>1-to-1 MCP &amp; Secrets</th><th>Deploy Command</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Microsoft Foundry</strong> (Azure AI Foundry)</td>
-            <td><code>microsoft_foundry</code> (<code>AgentPlatform.MICROSOFT_FOUNDRY</code>)</td>
-            <td>Deploys dedicated <code>&lt;agent&gt;-mcp</code> Azure Container App + Foundry <code>custom_MCP</code> Project Connection + Azure Key Vault <code>${akv:...}</code></td>
-            <td><code>agentfrontier deploy &lt;dir&gt; --platform microsoft_foundry --resource-group &lt;rg&gt; --endpoint &lt;foundry_url&gt;</code></td>
-          </tr>
-          <tr>
-            <td><strong>AWS Bedrock Agents</strong> (AWS Agent SDK)</td>
-            <td><code>aws_bedrock</code> / <code>aws_agent_sdk</code> (<code>AgentPlatform.AWS_AGENT_SDK</code>)</td>
-            <td>Generates Bedrock Agent + OpenAPI MCP Bridge manifest (<code>aws_bedrock_agent.json</code>) + Secrets Manager ARN + dedicated MCP bundle</td>
-            <td><code>agentfrontier deploy &lt;dir&gt; --platform aws_bedrock --endpoint https://bedrock-agent.us-east-1.amazonaws.com</code></td>
-          </tr>
-          <tr>
-            <td><strong>Google Cloud Vertex AI ADK</strong></td>
-            <td><code>google_cloud</code> / <code>google_adk</code> (<code>AgentPlatform.GOOGLE_ADK</code>)</td>
-            <td>Generates Vertex AI Agent Engine + ADK manifest (<code>google_vertex_agent.json</code>) + Secret Manager + dedicated MCP bundle</td>
-            <td><code>agentfrontier deploy &lt;dir&gt; --platform google_cloud --endpoint https://us-central1-aiplatform.googleapis.com</code></td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+      <section id="mcp-tools">
+        <h2>8. Front-Facing MCP Tools &amp; HTTP APIs</h2>
+        <table>
+          <thead><tr><th>Tool / Endpoint</th><th>Arguments</th><th>Behavior &amp; Diagnostics</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET /health</code></td><td>—</td><td>Returns status, auth mode, governance/cache status, sources, and exposed tools.</td></tr>
+            <tr><td><code>POST /mcp</code></td><td>JSON-RPC 2.0</td><td>Streamable HTTP MCP endpoint (<code>tools/list</code>, <code>tools/call</code>).</td></tr>
+            <tr><td><code>list_sources</code></td><td><code>{}</code></td><td>Lists all registered data sources behind the MCP instance.</td></tr>
+            <tr><td><code>list_datasets</code></td><td><code>{"source": "..."}</code></td><td>Lists tables/views from Metadata Knowledge Graph (zero live DB metadata calls).</td></tr>
+            <tr><td><code>describe_dataset</code></td><td><code>{"source": "...", "dataset": "..."}</code></td><td>Returns columns, types, and PII tags from Knowledge Graph.</td></tr>
+            <tr><td><code>sample_rows</code></td><td><code>{"source": "...", "dataset": "...", "limit": 5}</code></td><td>Returns governed sample rows with masking enforced.</td></tr>
+            <tr><td><code>generate_sql</code></td><td><code>{"source": "...", "question": "...", "limit": 100}</code></td><td>KG context + Hybrid Semantic Cache + LLM + <code>GovernedSessionSQL</code> policy rewrite.</td></tr>
+            <tr><td><code>run_query</code></td><td><code>{"source": "...", "sql": "..."}</code></td><td>Executes read-only governed SQL and returns masked rows + timing/token diagnostics.</td></tr>
+          </tbody>
+        </table>
+      </section>
 
-    <section id="sample-dbs">
-      <h2>5. Built-in PostgreSQL Sample Databases (12 Domains)</h2>
-      <table>
-        <thead><tr><th>#</th><th>Domain</th><th>Default DB</th><th>Use Case &amp; Tables</th></tr></thead>
-        <tbody>
-          <tr><td>1</td><td><code>hospital-claims</code></td><td><code>hospital_claims_sample</code></td><td>Patients, hospital visits, insurance claims reconciliation (<code>patients</code>, <code>visits</code>, <code>claims</code>)</td></tr>
-          <tr><td>2</td><td><code>banking-loan</code></td><td><code>banking_loan_sample</code></td><td>Loan applications, repayments, default risk (<code>customers</code>, <code>loan_applications</code>, <code>repayments</code>)</td></tr>
-          <tr><td>3</td><td><code>banking-credit-card</code></td><td><code>banking_credit_card</code></td><td>Cardholders, utilization, card recommendations, default risk (<code>cardholders</code>, <code>credit_cards</code>, <code>card_transactions</code>)</td></tr>
-          <tr><td>4</td><td><code>airline-booking</code></td><td><code>airline_booking_sample</code></td><td>Flights, passengers, bookings &amp; rebooking (<code>flights</code>, <code>passengers</code>, <code>bookings</code>)</td></tr>
-          <tr><td>5</td><td><code>ecommerce-orders</code></td><td><code>ecommerce_orders_sample</code></td><td>Customers, orders, shipments (<code>customers</code>, <code>orders</code>, <code>shipments</code>)</td></tr>
-          <tr><td>6</td><td><code>hr-payroll</code></td><td><code>hr_payroll_sample</code></td><td>Employees &amp; payroll runs (<code>employees</code>, <code>payroll_runs</code>)</td></tr>
-          <tr><td>7</td><td><code>insurance-policy</code></td><td><code>insurance_policy_sample</code></td><td>Policyholders, policies, renewals (<code>policyholders</code>, <code>policies</code>, <code>policy_renewals</code>)</td></tr>
-          <tr><td>8</td><td><code>supply-chain-inventory</code></td><td><code>supply_chain_sample</code></td><td>Suppliers, SKU stock, shipments (<code>suppliers</code>, <code>inventory_items</code>, <code>inventory_shipments</code>)</td></tr>
-          <tr><td>9</td><td><code>telecom-billing</code></td><td><code>telecom_billing_sample</code></td><td>Subscribers, usage, invoices (<code>subscribers</code>, <code>usage_records</code>, <code>telecom_invoices</code>)</td></tr>
-          <tr><td>10</td><td><code>real-estate-lease</code></td><td><code>real_estate_sample</code></td><td>Properties, tenants, lease payments (<code>properties</code>, <code>tenants</code>, <code>lease_payments</code>)</td></tr>
-          <tr><td>11</td><td><code>saas-subscriptions</code></td><td><code>saas_billing_sample</code></td><td>B2B SaaS accounts, seats, MRR churn (<code>saas_accounts</code>, <code>subscriptions</code>, <code>subscription_invoices</code>)</td></tr>
-          <tr><td>12</td><td><code>fraud-aml</code></td><td><code>fraud_aml_sample</code></td><td>Monitored accounts, wire transfers, AML alerts (<code>monitored_accounts</code>, <code>wire_transfers</code>, <code>aml_alerts</code>)</td></tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section id="wizard">
-      <h2>6. Generalized Wizard Example (<code>agentfrontier wizard</code>)</h2>
-      <pre>$ agentfrontier wizard
-=== STEP 1: Select Sample PostgreSQL Databases &amp; Deploy ===
-Select 1, 2, or more databases: 3,12       # picks banking-credit-card + fraud-aml
-PostgreSQL target environment: cloud       # or local
-Deploy and seed selected sample database(s) now? y
-
-=== STEP 2: Agent Specification, Governance &amp; Architecture ===
-What do you want your agent to do with this data? Monitor high-risk cards and AML alerts
-Target cloud/platform (microsoft_foundry|aws_bedrock|google_cloud): microsoft_foundry
-[Prints ASCII Visual Architecture Plan with grouped DBs + 1-to-1 MCP + Governance]
-
-=== STEP 3: Unified Deployment (AgentFrontier MCP + Agent together) ===
-Deploy now? y</pre>
-    </section>
-
-    <section id="mcp-tools">
-      <h2>7. Front-Facing MCP Tools &amp; HTTP APIs</h2>
-      <table>
-        <thead><tr><th>Tool / Endpoint</th><th>Parameters</th><th>Behavior</th></tr></thead>
-        <tbody>
-          <tr><td><code>GET /health</code></td><td>—</td><td>Health, auth mode, governance/cache status, registered sources &amp; tools.</td></tr>
-          <tr><td><code>POST /mcp</code></td><td>JSON-RPC 2.0</td><td>MCP Streamable HTTP endpoint (<code>tools/list</code>, <code>tools/call</code>).</td></tr>
-          <tr><td><code>list_sources</code></td><td><code>{}</code></td><td>Lists all registered data sources behind AgentFrontier™.</td></tr>
-          <tr><td><code>list_datasets</code></td><td><code>{"source": "..."}</code></td><td>Lists tables from Metadata Knowledge Graph.</td></tr>
-          <tr><td><code>describe_dataset</code></td><td><code>{"source": "...", "dataset": "..."}</code></td><td>Returns columns, types, and PII tags from Knowledge Graph.</td></tr>
-          <tr><td><code>sample_rows</code></td><td><code>{"source": "...", "dataset": "...", "limit": 5}</code></td><td>Returns governed/masked sample rows.</td></tr>
-          <tr><td><code>generate_sql</code></td><td><code>{"source": "...", "question": "...", "limit": 100}</code></td><td>KG + Hybrid Semantic Cache + LLM + <code>GovernedSessionSQL</code> policy rewrite.</td></tr>
-          <tr><td><code>run_query</code></td><td><code>{"source": "...", "sql": "..."}</code></td><td>Executes read-only governed SQL with masking and diagnostics.</td></tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section id="sdk">
-      <h2>8. Python SDK Embedding Example</h2>
-      <pre>from agentfrontier import (
+      <section id="sdk">
+        <h2>9. Direct Python SDK Embedding</h2>
+        <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>from agentfrontier import (
     AgentFrontier, AgentPlatform, AgentSpec, ConnectionConfig,
     DeploymentConfig, FoundryCacheStore, FoundryMemoryManager,
     LLMConfig, SQLiteMemoryStore,
@@ -232,42 +531,75 @@ cache = SemanticCache(FoundryCacheStore(memory), default_ttl_s=3600)
 gov = Governance(RulePDP.from_file("policy.json"), subject="analyst", purpose="qa", classifier=RuleClassifier.builtin())
 
 af = AgentFrontier(governance=gov, semantic_cache=cache, llm_config=LLMConfig(provider="foundry", model="gpt-4.1-mini"))
-conn = ConnectionConfig.from_json({"id": "app_pg", "type": "postgresql", "properties": {...}})
+conn = ConnectionConfig.from_json({"id": "cards_pg", "type": "postgresql", "properties": {"host": "...", "database": "banking_credit_card"}})
 
-# Works identically for AgentPlatform.MICROSOFT_FOUNDRY, AgentPlatform.AWS_BEDROCK, or AgentPlatform.GOOGLE_CLOUD
+# Works across MICROSOFT_FOUNDRY, AWS_BEDROCK, and GOOGLE_CLOUD
 agent = af.agent_factory().create(
-    AgentSpec(name="multi-cloud-analyst", role="analyst", instructions="Use AgentFrontier tools.",
-              platform=AgentPlatform.AWS_BEDROCK, data_sources=[conn])
+    AgentSpec(name="risk-analyst", role="analyst", instructions="Use AgentFrontier tools.",
+              platform=AgentPlatform.MICROSOFT_FOUNDRY, data_sources=[conn])
 )
-print(agent.run("Summarize high-risk accounts").output)</pre>
-    </section>
+print(agent.run("List high-risk cardholders").output)</code></pre></div>
+      </section>
 
-    <section id="cli">
-      <h2>9. Complete CLI Command Reference</h2>
-      <pre>agentfrontier                                      # Launch interactive agentfrontier&gt; prompt
-agentfrontier docs [--open]                        # Print / open local HTML documentation in browser
-agentfrontier wizard                               # 3-step interactive builder for any domain &amp; cloud
-agentfrontier start --dir &lt;dir&gt; --port 8000        # Start local MCP server for Claude / Antigravity / Cursor
-agentfrontier status | stop                        # Inspect or stop local MCP server
-agentfrontier sample-db-domains                    # List all 12 PostgreSQL sample domains
-agentfrontier create sample-db --domain &lt;d&gt; ...    # Create &amp; seed PostgreSQL sample database
-agentfrontier create agent &lt;name&gt; "&lt;desc&gt;" ...     # Scaffold agent project (conversational|autonomous)
-agentfrontier add datasource &lt;dir&gt; ...             # Attach PostgreSQL/SQLite datasource (+ Key Vault)
-agentfrontier delete datasource &lt;dir&gt; --id ...     # Remove one or more datasources
-agentfrontier add task &lt;dir&gt; "&lt;english spec&gt;"      # Auto-plan single vs multi-agent orchestration
-agentfrontier add governance &lt;dir&gt; --policy ...    # Attach policy JSON or remote policy endpoint
-agentfrontier deploy-mcp &lt;dir&gt; --resource-group rg # Deploy 1-to-1 dedicated MCP Container App
-agentfrontier deploy &lt;dir&gt; --platform &lt;cloud&gt;      # Deploy to microsoft_foundry | aws_bedrock | google_cloud
-agentfrontier uninstall &lt;dir&gt; --resource-group rg  # Clean up Foundry agent + dedicated MCP Container App</pre>
-    </section>
-  </main>
+      <section id="cli">
+        <h2>10. Complete CLI Command Reference</h2>
+        <table>
+          <thead><tr><th>Command</th><th>Description &amp; Example</th></tr></thead>
+          <tbody>
+            <tr><td><code>agentfrontier</code> / <code>scripts\agentfrontier.bat</code></td><td>Launches interactive <code>agentfrontier&gt;</code> prompt when run with no arguments.</td></tr>
+            <tr><td><code>agentfrontier docs [--open]</code></td><td>Prints local <code>file:///...</code> browser URL for HTML docs &amp; PDF; opens browser with <code>--open</code>.</td></tr>
+            <tr><td><code>agentfrontier wizard</code></td><td>Interactive 3-step builder for 1–12 sample PostgreSQL DBs, visual architecture, and multi-cloud deploy.</td></tr>
+            <tr><td><code>agentfrontier start|status|stop</code></td><td>Manage local MCP server for Claude Desktop, Antigravity (AGY), and Cursor.</td></tr>
+            <tr><td><code>agentfrontier sample-db-domains</code></td><td>Lists all 12 built-in PostgreSQL sample database domains.</td></tr>
+            <tr><td><code>agentfrontier create sample-db --domain &lt;d&gt; ...</code></td><td>Creates &amp; seeds sample PostgreSQL DB (supports <code>--keyvault-url</code> + <code>--password-secret</code>).</td></tr>
+            <tr><td><code>agentfrontier create agent &lt;name&gt; "&lt;desc&gt;" ...</code></td><td>Scaffolds agent project (<code>--agent-type conversational|autonomous</code>, <code>-auth entra|api_key|oauth2|none</code>).</td></tr>
+            <tr><td><code>agentfrontier add datasource &lt;dir&gt; ...</code></td><td>Registers datasource from <code>--connection-config</code> JSON (+ Key Vault <code>${akv:...}</code>).</td></tr>
+            <tr><td><code>agentfrontier delete datasource &lt;dir&gt; --id ...</code></td><td>Removes one or more datasources from <code>agent.spec.json</code> &amp; <code>config.json</code>.</td></tr>
+            <tr><td><code>agentfrontier add task &lt;dir&gt; "&lt;spec&gt;"</code></td><td>Analyzes English task or <code>--file</code> to plan single vs. multi-agent orchestration.</td></tr>
+            <tr><td><code>agentfrontier add governance &lt;dir&gt; ...</code></td><td>Attaches <code>--policy file.json</code> or fetches from <code>--policy-endpoint https://...</code>.</td></tr>
+            <tr><td><code>agentfrontier deploy-mcp &lt;dir&gt; --resource-group rg</code></td><td>Builds &amp; deploys dedicated 1-to-1 <code>&lt;agent&gt;-mcp</code> Container App + Foundry connection.</td></tr>
+            <tr><td><code>agentfrontier deploy &lt;dir&gt; --platform &lt;cloud&gt;</code></td><td>Deploys to <code>microsoft_foundry</code>, <code>aws_bedrock</code>, or <code>google_cloud</code> and prints <code>portal_url</code>.</td></tr>
+            <tr><td><code>agentfrontier uninstall &lt;dir&gt; --resource-group rg</code></td><td>Deletes Foundry agent and its dedicated 1-to-1 MCP Container App cleanly.</td></tr>
+            <tr><td><code>agentfrontier definitions | describe | capabilities</code></td><td>Inspects all 29 connector definitions, auth methods, and read capabilities.</td></tr>
+            <tr><td><code>agentfrontier validate | test | extract | run | query | sample</code></td><td>Core metadata extraction, governed SQL query, sampling, and pipeline commands.</td></tr>
+            <tr><td><code>agentfrontier policy-decide | audit-verify | authority</code></td><td>Policy evaluation, hash-chained audit verification, and effective authority graph queries.</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
 
-  <footer>
-    <div class="container">
+    <footer>
       <strong>AgentFrontier™</strong> is a product of <strong>DevFrontierAI™</strong>.
       AgentFrontier™ and DevFrontierAI™ are trademarks of DevFrontierAI.
       Licensed under Apache-2.0. &copy; 2026 DevFrontierAI. All rights reserved.
-    </div>
-  </footer>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const saved = localStorage.getItem("af-docs-theme") || "dark";
+      root.setAttribute("data-theme", saved);
+      document.getElementById("themeToggle").addEventListener("click", function () {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        localStorage.setItem("af-docs-theme", next);
+      });
+      document.getElementById("navSearch").addEventListener("input", function (e) {
+        const q = e.target.value.toLowerCase();
+        document.querySelectorAll(".nav-link").forEach(function (a) {
+          a.style.display = a.textContent.toLowerCase().includes(q) ? "block" : "none";
+        });
+      });
+    })();
+    function copyCode(btn) {
+      const text = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(text).then(function () {
+        const old = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(function () { btn.textContent = old; }, 1500);
+      });
+    }
+  </script>
 </body>
 </html>
