@@ -5,6 +5,13 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+## 0.6.1 (2026-12-18): 3-Cloud Support (Foundry, AWS Bedrock, Google Cloud) & Packaged Docs
+
+Implements **spec-v1.11.0**.
+
+* **3-Cloud Support:** Added `AWSBedrockDeployer` (`aws_bedrock` / `aws_agent_sdk`), `GoogleCloudDeployer` (`google_cloud` / `google_adk`), and `AgentPlatform.normalize(...)` across SDK, CLI, and Wizard alongside `MicrosoftFoundryDeployer`.
+* **Packaged Documentation & `agentfrontier docs`:** Bundled complete HTML documentation (`agentfrontier/docs/index.html`) and Quick Developer Guide PDF inside the Python wheel/tarball, with `agentfrontier docs [--open]` returning the local browser URL.
+
 ## 0.6.0 (2026-12-17): Agentic Orchestration, Governed 1-to-1 MCP, Semantic Cache & Developer CLI
 
 Implements **spec-v1.11.0**.

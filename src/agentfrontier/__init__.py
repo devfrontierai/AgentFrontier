@@ -22,7 +22,7 @@ from .sinks import MemorySink, RunContext, Sink, SinkProvider
 
 SourceSession = EngineSession
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 __all__ = [
     "AgentDeployer", "AgentFactory", "AgentFrontier", "AgentFrontierError", "AgentPlatform", "AgentResult",

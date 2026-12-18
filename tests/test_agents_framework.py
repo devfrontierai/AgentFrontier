@@ -700,6 +700,7 @@ def test_generalized_wizard_multi_db_and_visual_architecture(tmp_path: Path, mon
         "gpt-4.1-mini",
         "",  # built-in default governance
         "y",  # deploy now
+        "microsoft_foundry",  # deploy platform
         "prod",
         "https://acct.services.ai.azure.com/api/projects/risk-proj",
         "devfrontierai",
@@ -757,3 +758,53 @@ def test_local_mcp_start_status_stop(tmp_path: Path, capsys) -> None:
     assert cli_main(["stop", "--state-dir", str(state_dir)]) == 0
     stop_out = json.loads(capsys.readouterr().out)
     assert stop_out["stopped"] is True
+
+
+def test_three_clouds_deploy_and_packaged_docs_cli(tmp_path: Path, capsys) -> None:
+    import json
+    from agentfrontier.cli import main as cli_main
+
+    # 1. docs command returns packaged HTML browser URL & PDF guide
+    assert cli_main(["docs"]) == 0
+    docs_out = json.loads(capsys.readouterr().out)
+    assert docs_out["browser_url"].startswith("file://")
+    assert Path(docs_out["html_docs"]).exists()
+    assert Path(docs_out["pdf_guide"]).exists()
+
+    # 2. Deploy the same agent to AWS Bedrock & Google Cloud Vertex AI
+    db = tmp_path / "cloud.db"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE accounts (id TEXT PRIMARY KEY, risk TEXT)")
+        c.execute("INSERT INTO accounts VALUES ('A1', 'high')")
+
+    agent_dir = tmp_path / "multi_cloud_agent"
+    assert cli_main(["create", "agent", "cloud-bot", "Multi cloud test", "-d", str(agent_dir), "--yes"]) == 0
+    capsys.readouterr()
+    assert cli_main(["add", "datasource", str(agent_dir), "--type", "sqlite", "--id", "acct_db", "--path", str(db)]) == 0
+    capsys.readouterr()
+
+    # AWS Bedrock
+    assert cli_main([
+        "deploy", str(agent_dir),
+        "--platform", "aws_bedrock",
+        "--endpoint", "https://bedrock-agent.us-east-1.amazonaws.com",
+        "--dry-run",
+    ]) == 0
+    aws_out = json.loads(capsys.readouterr().out)
+    assert aws_out["platform"] == "aws_agent_sdk"
+    assert "console.aws.amazon.com/bedrock" in aws_out["portal_url"]
+    aws_manifest = json.loads(Path(aws_out["manifest_path"]).read_text(encoding="utf-8"))
+    assert aws_manifest["aws_bedrock"]["service"] == "bedrock-agent"
+
+    # Google Cloud Vertex AI
+    assert cli_main([
+        "deploy", str(agent_dir),
+        "--platform", "google_cloud",
+        "--endpoint", "https://us-central1-aiplatform.googleapis.com",
+        "--dry-run",
+    ]) == 0
+    gcp_out = json.loads(capsys.readouterr().out)
+    assert gcp_out["platform"] == "google_adk"
+    assert "console.cloud.google.com/vertex-ai" in gcp_out["portal_url"]
+    gcp_manifest = json.loads(Path(gcp_out["manifest_path"]).read_text(encoding="utf-8"))
+    assert gcp_manifest["google_cloud"]["service"] == "aiplatform.googleapis.com"

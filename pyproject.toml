@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentfrontier"
-version = "0.6.0"
+version = "0.6.1"
 description = "Configuration-driven data source SDK: one engine per protocol, one JSON definition per source (Python edition)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -48,7 +48,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 agentfrontier = ["spec/*.json", "spec/definitions/*/*.json", "spec/sinks/*.json", "spec/schemas/*.json",
-                 "spec/classification/*.json"]
+                 "spec/classification/*.json", "docs/*.html", "docs/*.pdf"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "extensions/capabilities/tests", "extensions/synth/tests"]

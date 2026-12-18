@@ -174,14 +174,15 @@ def save_agent_spec(path: Path, spec: dict[str, Any]) -> None:
 
 
 def _portal_url_for_platform(platform: str, project_name: str, endpoint: str | None) -> str:
-    if platform == AgentPlatform.MICROSOFT_FOUNDRY:
+    norm = AgentPlatform.normalize(platform)
+    if norm == AgentPlatform.MICROSOFT_FOUNDRY:
         proj = project_name
         if endpoint and "/api/projects/" in endpoint:
             proj = endpoint.split("/api/projects/", 1)[1].strip("/").split("/")[0] or project_name
         return f"https://ai.azure.com/?project={proj}"
-    if platform == AgentPlatform.AWS_AGENT_SDK:
+    if norm == AgentPlatform.AWS_AGENT_SDK:
         return f"https://console.aws.amazon.com/bedrock/home#/agents?project={project_name}"
-    if platform == AgentPlatform.GOOGLE_ADK:
+    if norm == AgentPlatform.GOOGLE_ADK:
         return f"https://console.cloud.google.com/vertex-ai/agent-builder?project={project_name}"
     return endpoint or f"http://localhost:8000/agents/{project_name}"
 

@@ -25,7 +25,26 @@ class AgentPlatform:
     MICROSOFT_FOUNDRY = "microsoft_foundry"
     LANGGRAPH = "langgraph"
     GOOGLE_ADK = "google_adk"
+    GOOGLE_CLOUD = "google_cloud"
     AWS_AGENT_SDK = "aws_agent_sdk"
+    AWS_BEDROCK = "aws_bedrock"
+
+    @staticmethod
+    def normalize(platform: str | None) -> str:
+        raw = (platform or AgentPlatform.MICROSOFT_FOUNDRY).strip().lower()
+        aliases = {
+            "foundry": AgentPlatform.MICROSOFT_FOUNDRY,
+            "azure_foundry": AgentPlatform.MICROSOFT_FOUNDRY,
+            "microsoft_foundry": AgentPlatform.MICROSOFT_FOUNDRY,
+            "aws_bedrock": AgentPlatform.AWS_AGENT_SDK,
+            "bedrock": AgentPlatform.AWS_AGENT_SDK,
+            "aws_agent_sdk": AgentPlatform.AWS_AGENT_SDK,
+            "google_cloud": AgentPlatform.GOOGLE_ADK,
+            "gcp": AgentPlatform.GOOGLE_ADK,
+            "vertex_ai": AgentPlatform.GOOGLE_ADK,
+            "google_adk": AgentPlatform.GOOGLE_ADK,
+        }
+        return aliases.get(raw, raw)
 
 
 @dataclass
@@ -379,7 +398,7 @@ class AgentFactory:
         return list(self._registry.keys())
 
     def create(self, spec: AgentSpec) -> BaseAgent:
-        key = (spec.platform or AgentPlatform.MICROSOFT_FOUNDRY).lower()
+        key = AgentPlatform.normalize(spec.platform)
         adapter_cls = self._registry.get(key)
         if adapter_cls is None:
             raise AgentFrontierError.unsupported(

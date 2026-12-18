@@ -201,7 +201,7 @@ def run_agent_wizard(
     agent_dir = _ask("Location (directory) to create agent files", str(Path("tmp") / "agentfrontier" / agent_name), input_fn=input_fn)
     agent_type = _ask("Agent type (conversational|autonomous)", "conversational", input_fn=input_fn)
     auth_mode = _ask("Agent auth mode (entra|api_key|oauth2|none)", "entra", input_fn=input_fn)
-    platform = _ask("Target platform", "microsoft_foundry", input_fn=input_fn)
+    platform = _ask("Target cloud/platform (microsoft_foundry|aws_bedrock|google_cloud)", "microsoft_foundry", input_fn=input_fn)
     llm_provider = _ask("LLM provider (foundry|openai|claude|gemini|mock)", "foundry", input_fn=input_fn)
     llm_model = _ask("LLM model name", "gpt-4.1-mini", input_fn=input_fn)
 
@@ -270,27 +270,35 @@ def run_agent_wizard(
     )
 
     # --- STEP 3: Unified Deployment (AgentFrontier MCP + Agent together) ---
-    emit("=== STEP 3: Unified Deployment (AgentFrontier MCP + Agent) ===")
+    emit("=== STEP 3: Unified Deployment (AgentFrontier MCP + Agent together) ===")
     trigger_deploy = _ask("Deploy now? (y/n)", "y", input_fn=input_fn)
     deploy_out: dict[str, Any] = {}
     if trigger_deploy.lower().startswith("y"):
+        deploy_platform = _ask("Deployment cloud/platform (microsoft_foundry|aws_bedrock|google_cloud)", platform, input_fn=input_fn)
         deploy_env = _ask("Deployment environment (dev|staging|prod)", "prod", input_fn=input_fn)
-        deploy_endpoint = _ask(
-            "Microsoft Foundry Project Endpoint",
-            "https://devfrontierai-eastus2.services.ai.azure.com/api/projects/hospital-reconciliation-proj",
-            input_fn=input_fn,
-        )
-        azure_rg = _ask("Azure Resource Group for dedicated 1-to-1 AgentFrontier MCP Container App", "devfrontierai", input_fn=input_fn)
+        if deploy_platform.lower() in ("aws_bedrock", "aws_agent_sdk", "bedrock"):
+            default_ep = "https://bedrock-agent.us-east-1.amazonaws.com"
+            ep_prompt = "AWS Bedrock Agent Endpoint / Region URL"
+        elif deploy_platform.lower() in ("google_cloud", "google_adk", "gcp", "vertex_ai"):
+            default_ep = "https://us-central1-aiplatform.googleapis.com"
+            ep_prompt = "Google Cloud Vertex AI Endpoint"
+        else:
+            default_ep = "https://devfrontierai-eastus2.services.ai.azure.com/api/projects/hospital-reconciliation-proj"
+            ep_prompt = "Microsoft Foundry Project Endpoint"
+        deploy_endpoint = _ask(ep_prompt, default_ep, input_fn=input_fn)
+        azure_rg = ""
+        if deploy_platform.lower() in ("microsoft_foundry", "foundry", "azure_foundry"):
+            azure_rg = _ask("Azure Resource Group for dedicated 1-to-1 AgentFrontier MCP Container App", "devfrontierai", input_fn=input_fn)
         dry_run_str = _ask("Run as dry-run (local manifest only)? (y/n)", "n", input_fn=input_fn)
         dry_run = dry_run_str.lower().startswith("y")
         api_key = ""
-        if not dry_run:
+        if not dry_run and deploy_platform.lower() in ("microsoft_foundry", "foundry", "azure_foundry"):
             api_key = _ask_secret("Foundry API Key (leave blank to use 'az login' Entra ID token)", os.environ.get("AZURE_FOUNDRY_API_KEY", ""), input_fn=input_fn)
 
-        emit("\nDeploying dedicated 1-to-1 AgentFrontier MCP + Agent...")
+        emit(f"\nDeploying dedicated 1-to-1 AgentFrontier MCP + Agent to {deploy_platform}...")
         dep = deploy_from_spec(
             agent_dir,
-            platform=platform,
+            platform=deploy_platform,
             environment=deploy_env,
             endpoint=deploy_endpoint,
             api_key=api_key or None,

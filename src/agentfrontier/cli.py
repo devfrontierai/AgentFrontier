@@ -74,6 +74,7 @@ Commands
   start [--dir <agent_dir>] [--connection <conn.json> ...] [--policy <policy.json>] [--host 127.0.0.1] [--port 8000] [--auth none|api_key|entra|multi]
   stop                                stop the running local AgentFrontier MCP server
   status                              check status of the local AgentFrontier MCP server
+  docs [--open]                       print local browser URL for HTML documentation (and optionally open it)
   wizard                              interactive 3-step wizard: pick sample DBs, design agent + governance, and deploy
   create agent <name> <description> [-t <template>] [-auth entra|api_key|oauth2|none]
       [--agent-type conversational|autonomous] [-d <dir>]
@@ -221,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
             return _stop_cmd(opts)
         if cmd == "status":
             return _status_cmd(opts)
+        if cmd == "docs":
+            return _docs_cmd(opts)
         if cmd == "wizard":
             from .agents.wizard import run_agent_wizard
 
@@ -770,6 +773,24 @@ def _delete_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
     return 0
 
 
+def _docs_cmd(opts: dict[str, list[str]]) -> int:
+    import webbrowser
+
+    pkg_docs = Path(__file__).resolve().parent / "docs" / "index.html"
+    repo_docs = Path(__file__).resolve().parents[2] / "docs" / "index.html"
+    html_path = pkg_docs if pkg_docs.exists() else repo_docs
+    pdf_path = html_path.parent / "AgentFrontier_Quick_Developer_Guide.pdf"
+    browser_url = html_path.resolve().as_uri()
+    if "open" in opts:
+        webbrowser.open(browser_url)
+    _print({
+        "html_docs": str(html_path.resolve()),
+        "browser_url": browser_url,
+        "pdf_guide": str(pdf_path.resolve()) if pdf_path.exists() else "",
+    })
+    return 0
+
+
 def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
     from .agents.local_mcp import start_local_mcp
 
@@ -818,6 +839,24 @@ def _deploy_mcp_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
         dry_run="dry-run" in opts,
     )
     _print(res)
+    return 0
+
+
+def _docs_cmd(opts: dict[str, list[str]]) -> int:
+    import webbrowser
+
+    pkg_docs = Path(__file__).resolve().parent / "docs" / "index.html"
+    repo_docs = Path(__file__).resolve().parents[2] / "docs" / "index.html"
+    html_path = pkg_docs if pkg_docs.exists() else repo_docs
+    pdf_path = html_path.parent / "AgentFrontier_Quick_Developer_Guide.pdf"
+    browser_url = html_path.resolve().as_uri()
+    if "open" in opts:
+        webbrowser.open(browser_url)
+    _print({
+        "html_docs": str(html_path.resolve()),
+        "browser_url": browser_url,
+        "pdf_guide": str(pdf_path.resolve()) if pdf_path.exists() else "",
+    })
     return 0
 
 
@@ -893,6 +932,24 @@ def _uninstall_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
         dry_run="dry-run" in opts,
     )
     _print(res)
+    return 0
+
+
+def _docs_cmd(opts: dict[str, list[str]]) -> int:
+    import webbrowser
+
+    pkg_docs = Path(__file__).resolve().parent / "docs" / "index.html"
+    repo_docs = Path(__file__).resolve().parents[2] / "docs" / "index.html"
+    html_path = pkg_docs if pkg_docs.exists() else repo_docs
+    pdf_path = html_path.parent / "AgentFrontier_Quick_Developer_Guide.pdf"
+    browser_url = html_path.resolve().as_uri()
+    if "open" in opts:
+        webbrowser.open(browser_url)
+    _print({
+        "html_docs": str(html_path.resolve()),
+        "browser_url": browser_url,
+        "pdf_guide": str(pdf_path.resolve()) if pdf_path.exists() else "",
+    })
     return 0
 
 

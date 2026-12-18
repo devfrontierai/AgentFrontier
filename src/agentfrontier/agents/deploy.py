@@ -539,6 +539,42 @@ def _list_foundry_assistants(base: str, api_version: str, token: str) -> dict[st
         return {}
 
 
+class AWSBedrockDeployer(_ManifestDeployer):
+    """Deploys AgentFrontier agents + 1-to-1 MCP gateway metadata for AWS Bedrock Agents."""
+
+    def __init__(self):
+        super().__init__(AgentPlatform.AWS_AGENT_SDK)
+
+    def _build_manifest(self, dep_id: str, specs: list[AgentSpec], strategy: str | None, config: DeploymentConfig) -> dict[str, Any]:
+        manifest = super()._build_manifest(dep_id, specs, strategy, config)
+        manifest["aws_bedrock"] = {
+            "service": "bedrock-agent",
+            "region": config.extra.get("region") or "us-east-1",
+            "mcp_server_url": config.mcp_server_url or "",
+            "secrets_manager_arn": config.keyvault_url or "",
+            "action_group_schema": "openapi_mcp_bridge",
+        }
+        return manifest
+
+
+class GoogleCloudDeployer(_ManifestDeployer):
+    """Deploys AgentFrontier agents + 1-to-1 MCP gateway metadata for Google Cloud Vertex AI / ADK."""
+
+    def __init__(self):
+        super().__init__(AgentPlatform.GOOGLE_ADK)
+
+    def _build_manifest(self, dep_id: str, specs: list[AgentSpec], strategy: str | None, config: DeploymentConfig) -> dict[str, Any]:
+        manifest = super()._build_manifest(dep_id, specs, strategy, config)
+        manifest["google_cloud"] = {
+            "service": "aiplatform.googleapis.com",
+            "location": config.extra.get("location") or "us-central1",
+            "mcp_server_url": config.mcp_server_url or "",
+            "secret_manager_resource": config.keyvault_url or "",
+            "runtime": "vertex_ai_agent_engine",
+        }
+        return manifest
+
+
 class AgentDeployer:
     """Platform-abstracted deployment manager exposed by :class:`AgentFrontier`."""
 
@@ -548,8 +584,8 @@ class AgentDeployer:
         self._deployers: dict[str, PlatformDeployer] = {
             AgentPlatform.MICROSOFT_FOUNDRY: MicrosoftFoundryDeployer(),
             AgentPlatform.LANGGRAPH: _ManifestDeployer(AgentPlatform.LANGGRAPH),
-            AgentPlatform.GOOGLE_ADK: _ManifestDeployer(AgentPlatform.GOOGLE_ADK),
-            AgentPlatform.AWS_AGENT_SDK: _ManifestDeployer(AgentPlatform.AWS_AGENT_SDK),
+            AgentPlatform.GOOGLE_ADK: GoogleCloudDeployer(),
+            AgentPlatform.AWS_AGENT_SDK: AWSBedrockDeployer(),
         }
         self._deployments: dict[str, DeploymentResult] = {}
 
@@ -573,7 +609,7 @@ class AgentDeployer:
         elif (cfg.environment or "dev").lower() == "prod" and cfg.mcp_server_url and not cfg.mcp_headers:
             # Allow prod deployment when Foundry/MCP uses Managed Identity / Entra ID, or explicit mcp_auth
             pass
-        platform_key = (cfg.platform or specs[0].platform or AgentPlatform.MICROSOFT_FOUNDRY).lower()
+        platform_key = AgentPlatform.normalize(cfg.platform or specs[0].platform)
         deployer = self._deployers.get(platform_key)
         if deployer is None:
             raise AgentFrontierError.unsupported(
