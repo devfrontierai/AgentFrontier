@@ -547,3 +547,133 @@ def delete_dedicated_mcp_container_app(
         "deleted": proc.returncode == 0,
         "stderr": (proc.stderr or "").strip() if proc.returncode != 0 else "",
     }
+
+
+def _find_gcloud() -> str | None:
+    found = shutil.which("gcloud")
+    if found:
+        return found
+    if os.name == "nt":
+        win_gc = Path.home() / "AppData" / "Local" / "Google" / "Cloud SDK" / "google-cloud-sdk" / "bin" / "gcloud.CMD"
+        if win_gc.exists():
+            return str(win_gc)
+    return None
+
+
+def deploy_dedicated_mcp_cloud_run(
+    bundle_dir: str | Path,
+    *,
+    agent_name: str,
+    gcp_project: str,
+    location: str = "us-central1",
+    environment: str = "prod",
+    keyvault_url: str | None = None,
+    llm_model: str = "gemini-2.5-flash",
+) -> dict[str, Any]:
+    """Deploy the generated 1-to-1 AgentFrontier MCP server bundle to Google Cloud Run."""
+    bundle = Path(bundle_dir).resolve()
+    if not bundle.exists():
+        raise RuntimeError(f"MCP bundle directory does not exist: {bundle}")
+
+    gc = _find_gcloud()
+    if not gc:
+        raise RuntimeError("Google Cloud CLI ('gcloud') is required to deploy the dedicated MCP server to Cloud Run.")
+
+    service_name = _sanitize_app_name(agent_name)
+    subprocess.run(
+        [
+            gc, "services", "enable",
+            "run.googleapis.com", "cloudbuild.googleapis.com", "artifactregistry.googleapis.com",
+            f"--project={gcp_project}", "--quiet",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+
+    # Ensure Cloud Run default compute service account can read Secret Manager secrets
+    proj_num_proc = subprocess.run(
+        [gc, "projects", "describe", gcp_project, "--format", "value(projectNumber)"],
+        capture_output=True, text=True, check=False,
+    )
+    proj_num = (proj_num_proc.stdout or "").strip()
+    if proj_num:
+        compute_sa = f"{proj_num}-compute@developer.gserviceaccount.com"
+        subprocess.run(
+            [
+                gc, "projects", "add-iam-policy-binding", gcp_project,
+                f"--member=serviceAccount:{compute_sa}",
+                "--role=roles/secretmanager.secretAccessor",
+                "--quiet",
+            ],
+            capture_output=True, text=True, check=False,
+        )
+
+    env_vars = f"MCP_ENVIRONMENT={environment},MCP_AUTH_MODE=multi,LLM_MODEL={llm_model}"
+    if keyvault_url:
+        env_vars += f",SECRET_MANAGER_URI={keyvault_url}"
+
+    proc = subprocess.run(
+        [
+            gc, "run", "deploy", service_name,
+            "--source", str(bundle),
+            "--region", location,
+            "--project", gcp_project,
+            "--allow-unauthenticated",
+            "--port", "8000",
+            "--set-env-vars", env_vars,
+            "--quiet",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"Cloud Run MCP deploy failed for '{service_name}': {err}")
+
+    url_proc = subprocess.run(
+        [
+            gc, "run", "services", "describe", service_name,
+            "--region", location, "--project", gcp_project,
+            "--format", "value(status.url)",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    base_url = (url_proc.stdout or "").strip().rstrip("/")
+    return {
+        "cloud_run_service": service_name,
+        "mcp_server_url": f"{base_url}/mcp" if base_url else "",
+        "bundle_dir": str(bundle),
+        "gcp_project": gcp_project,
+        "location": location,
+    }
+
+
+def delete_dedicated_mcp_cloud_run(
+    *,
+    agent_name: str,
+    gcp_project: str,
+    location: str = "us-central1",
+    service_name: str | None = None,
+) -> dict[str, Any]:
+    """Delete the dedicated 1-to-1 ``<agent>-mcp`` Google Cloud Run service."""
+    gc = _find_gcloud()
+    if not gc:
+        raise RuntimeError("Google Cloud CLI ('gcloud') is required to delete Cloud Run services.")
+
+    svc = service_name or _sanitize_app_name(agent_name)
+    proc = subprocess.run(
+        [
+            gc, "run", "services", "delete", svc,
+            "--region", location,
+            "--project", gcp_project,
+            "--quiet",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return {
+        "cloud_run_service": svc,
+        "gcp_project": gcp_project,
+        "location": location,
+        "deleted": proc.returncode == 0,
+        "stderr": (proc.stderr or "").strip() if proc.returncode != 0 else "",
+    }

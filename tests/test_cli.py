@@ -93,3 +93,338 @@ def test_extract_to_console(capsys, sqlite_conn):
     recs = [json.loads(x) for x in out.splitlines()]
     assert {r["entity"] for r in recs} >= {"source", "dataset", "field"}
     assert json.loads(err.strip().splitlines()[-1])["status"] == "SUCCEEDED"
+
+
+def test_wizard_google_cloud_deployment(tmp_path, monkeypatch):
+    import io
+    from agentfrontier.agents.wizard import run_agent_wizard
+
+    monkeypatch.setattr(
+        "agentfrontier.sdk.AgentFrontier.build_knowledge_graphs",
+        lambda self, sources: {"sources": [s.id for s in sources]},
+    )
+
+    agent_dir = tmp_path / "gcp-banking-agent"
+    answers = iter([
+        "gcp-banking-agent",  # agent project name (first)
+        str(agent_dir),       # project dir (first)
+        "cloud",              # env_mode (asked once)
+        "gcp",                # cloud (asked once)
+        "us-central1",        # region
+        "my-gcp-project",     # gcp_project
+        "https://us-central1-aiplatform.googleapis.com",  # Vertex endpoint
+        "sample",             # sample datasource
+        "1",                  # banking-credit-card
+        "y",                  # already has PostgreSQL
+        "localhost",          # host
+        "5432",               # port
+        "postgres",           # user
+        "prefer",             # sslmode
+        "",                   # no secret URI
+        "secret-pass",        # password
+        "n",                  # skip actual DB seeding in unit test
+        "gemini-2.5-flash",   # cloud model name (follows cloud mode automatically!)
+        "n",                  # skip remote model deploy in unit test
+        "Analyze card default risks",  # task spec
+        "conversational",     # agent type
+        "oauth2",             # auth mode
+        "",                   # default policy
+        "y",                  # deploy now
+        "prod",               # env
+    ])
+    buf = io.StringIO()
+    res = run_agent_wizard(input_fn=lambda _p: next(answers), output_stream=buf, projects_root=tmp_path, dry_run=True)
+    dep = res["deployment"]
+    assert dep["platform"] == "google_adk"
+    assert dep["status"] == "deployed"
+    assert dep["metadata"]["gcp_project"] == "my-gcp-project"
+    assert dep["metadata"]["location"] == "us-central1"
+    assert "my-gcp-project" in dep["portal_url"]
+    spec = json.loads((agent_dir / "agent.spec.json").read_text(encoding="utf-8"))
+    assert spec["llm"]["provider"] == "gemini"
+    assert spec["llm"]["model"] == "gemini-2.5-flash"
+
+
+def test_google_cloud_deployer_validation(tmp_path, monkeypatch):
+    import pytest
+    from agentfrontier.agents.deploy import DeploymentConfig, GoogleCloudDeployer
+    from agentfrontier.agents.factory import AgentSpec
+    from agentfrontier.errors import AgentFrontierError
+
+    deployer = GoogleCloudDeployer()
+    spec = AgentSpec(name="gcp-test", role="Analyst", instructions="Analyze data", platform="google_cloud")
+
+    with pytest.raises(AgentFrontierError, match="https://") as exc_cfg:
+        deployer.deploy([spec], None, DeploymentConfig(
+            platform="google_cloud",
+            project_name="gcp-proj",
+            endpoint="http://insecure.example.com",
+            output_dir=tmp_path,
+            dry_run=True,
+        ))
+    assert exc_cfg.value.code == "INVALID_CONFIG"
+
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.setattr(deployer, "_find_gcloud", lambda: None)
+    with pytest.raises(AgentFrontierError, match="Google Cloud") as exc_auth:
+        deployer.deploy([spec], None, DeploymentConfig(
+            platform="google_cloud",
+            project_name="gcp-proj",
+            endpoint="https://us-central1-aiplatform.googleapis.com",
+            output_dir=tmp_path,
+            dry_run=False,
+        ))
+    assert exc_auth.value.code == "AUTH_FAILED"
+
+
+def test_wizard_local_webapp_and_own_datasource(tmp_path, monkeypatch):
+    import io
+    from agentfrontier.agents.wizard import run_agent_wizard
+
+    monkeypatch.setattr(
+        "agentfrontier.sdk.AgentFrontier.build_knowledge_graphs",
+        lambda self, sources: {"sources": [s.id for s in sources]},
+    )
+
+    agent_dir = tmp_path / "local-sqlite-agent"
+    answers = iter([
+        "local-sqlite-agent", # agent project name (first)
+        str(agent_dir),       # project dir (first)
+        "local",              # env_mode -> local (strictly local!)
+        "own",                # own datasource
+        "sqlite",             # datasource type
+        "local_sqlite",       # logical source ID
+        str(tmp_path / "app.db"),  # sqlite path
+        "mock",               # local provider (no re-asking cloud vs local!)
+        "mock-analyst",       # model
+        "Answer questions on local SQLite DB",
+        "conversational",
+        "none",
+        "",                   # default policy
+        "y",                  # deploy locally
+        "n",                  # do not spawn background MCP daemon in unit test
+    ])
+    buf = io.StringIO()
+    res = run_agent_wizard(input_fn=lambda _p: next(answers), output_stream=buf, projects_root=tmp_path)
+    assert res["env_mode"] == "local"
+    assert res["deployment"]["platform"] == "local_webapp"
+    assert (agent_dir / "webapp.py").exists()
+
+
+def test_gcp_provision_cloud_database_idempotent(monkeypatch):
+    from agentfrontier.agents import cloud_provisioner as cp
+
+    calls = []
+    monkeypatch.setattr(cp, "_find_cli", lambda name: "gcloud")
+
+    def fake_try(cmd):
+        calls.append(("try", cmd))
+        if cmd[1:4] == ["sql", "instances", "describe"]:
+            return 0, json.dumps({"ipAddresses": [{"type": "PRIMARY", "ipAddress": "34.120.10.55"}]}), ""
+        if cmd[1:4] == ["sql", "users", "set-password"]:
+            return 0, "", ""
+        if cmd[1:3] == ["secrets", "describe"]:
+            return 0, "{}", ""
+        return 1, "", "unexpected"
+
+    def fake_run(cmd, *, input_text=None):
+        calls.append(("run", cmd))
+        return ""
+
+    monkeypatch.setattr(cp, "_try_cli", fake_try)
+    monkeypatch.setattr(cp, "_run_cli", fake_run)
+
+    logs = []
+    monkeypatch.setattr(cp, "_detect_public_ip", lambda: "203.0.113.10")
+    res = cp.provision_cloud_database(
+        "gcp",
+        server_name="af-pg-banking",
+        database_name="banking_credit_card",
+        admin_user="pgadmin",
+        admin_password="my-chosen-password",
+        project_id="devfrontierai",
+        region="us-central1",
+        dry_run=False,
+        progress_fn=logs.append,
+    )
+    assert res["host"] == "34.120.10.55"
+    assert res["password"] == "my-chosen-password"
+    assert not any(kind == "run" and "create" in cmd for kind, cmd in calls)
+    assert any(kind == "run" and cmd[1:4] == ["secrets", "versions", "add"] for kind, cmd in calls)
+    assert any("already configured in Secret Manager" in m for m in logs)
+    assert any("Authorizing client IP '203.0.113.10/32'" in m for m in logs)
+
+
+def test_gcp_and_aws_secret_resolver(monkeypatch):
+    from agentfrontier.secrets import AzureKeyVaultSecretResolver
+
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr(
+        "subprocess.check_output",
+        lambda cmd, **kw: "gcp-pg-secret" if cmd[0] == "gcloud" else "aws-pg-secret",
+    )
+
+    gcp_res = AzureKeyVaultSecretResolver("projects/devfrontierai/secrets/pg-password/versions/latest")
+    assert gcp_res.resolve("pg-password") == "gcp-pg-secret"
+
+    aws_res = AzureKeyVaultSecretResolver("arn:aws:secretsmanager:us-east-1:123456789012:secret:pg-password")
+    assert aws_res.resolve("pg-password") == "aws-pg-secret"
+
+
+def test_wizard_resume_from_saved_state(tmp_path, monkeypatch):
+    import io
+    from agentfrontier.agents.wizard import STATE_FILENAME, run_agent_wizard
+
+    monkeypatch.setattr(
+        "agentfrontier.sdk.AgentFrontier.build_knowledge_graphs",
+        lambda self, sources: {"sources": [s.id for s in sources]},
+    )
+
+    proj_dir = tmp_path / "resume-banking-agent"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    (proj_dir / STATE_FILENAME).write_text(json.dumps({
+        "agent_name": "resume-banking-agent",
+        "agent_dir": str(proj_dir),
+        "env_mode": "cloud",
+        "cloud": "gcp",
+        "platform": "google_cloud",
+        "gcp_project": "devfrontierai",
+        "region": "us-central1",
+        "deploy_endpoint": "https://us-central1-aiplatform.googleapis.com",
+        "completed_step": 1,
+        "selected_domains": ["banking-loan"],
+        "seeded_dbs": [],
+        "registered_sources": [{
+            "id": "banking_loan_pg",
+            "type": "postgresql",
+            "properties": {"host": "35.226.157.71", "port": 5432, "database": "banking_loan", "user": "pgadmin"},
+            "keyvault_url": "projects/devfrontierai/secrets/pg-password/versions/latest",
+            "password_secret": "pg-password",
+        }],
+        "keyvault_url": "projects/devfrontierai/secrets/pg-password/versions/latest",
+    }), encoding="utf-8")
+
+    # Resuming skips Pre-step & Step 1, jumps straight to Step 2 & Step 3!
+    answers = iter([
+        "resume-banking-agent",  # select existing project by name directly!
+        "resume",             # action: resume
+        "gemini-2.5-flash",   # Step 2: cloud model
+        "n",                  # skip remote model deploy
+        "Analyze loan risk",  # task spec
+        "conversational",
+        "oauth2",
+        "",                   # default policy
+        "y",                  # Step 3: deploy
+        "prod",
+    ])
+    buf = io.StringIO()
+    res = run_agent_wizard(input_fn=lambda _p: next(answers), output_stream=buf, projects_root=tmp_path, dry_run=True)
+    out = buf.getvalue()
+    assert "Existing Agent Projects:" in out
+    assert "Resuming 'resume-banking-agent' from Step 2" in out
+    assert res["deployment"]["platform"] == "google_adk"
+    assert res["deployment"]["metadata"]["gcp_project"] == "devfrontierai"
+
+
+def test_wizard_existing_project_inferred_state_and_delete(tmp_path):
+    import io
+    from agentfrontier.agents.templates import init_agent_project
+    from agentfrontier.agents.wizard import STATE_FILENAME, _discover_existing_projects, run_agent_wizard
+
+    legacy_dir = tmp_path / "legacy-gcp-agent"
+    init_agent_project(legacy_dir, name="legacy-gcp-agent", description="Legacy", platform="google_cloud")
+    assert not (legacy_dir / STATE_FILENAME).exists()
+
+    discovered = _discover_existing_projects(tmp_path)
+    assert len(discovered) == 1
+    assert discovered[0]["cloud"] == "gcp"
+    assert (legacy_dir / STATE_FILENAME).exists()
+
+    answers = iter([
+        "existing",           # choose existing
+        "legacy-gcp-agent",   # pick by name
+        "delete",             # delete it
+        "y",                  # cleanup cloud resources
+        "y",                  # delete local project folder
+        "fresh-local-agent",  # create new after deleting
+        str(tmp_path / "fresh-local-agent"),
+        "local",
+        "own",
+        "sqlite",
+        "local_db",
+        str(tmp_path / "fresh.db"),
+        "mock",
+        "mock-analyst",
+        "Local Q&A",
+        "conversational",
+        "none",
+        "",
+        "n",                  # skip deploy
+    ])
+    buf = io.StringIO()
+    res = run_agent_wizard(input_fn=lambda _p: next(answers), output_stream=buf, projects_root=tmp_path, dry_run=True)
+    assert not legacy_dir.exists()
+    assert res["agent_name"] == "fresh-local-agent"
+
+
+def test_cleanup_sample_cloud_sql_and_preserve_own(tmp_path, monkeypatch):
+    from agentfrontier.agents import cloud_provisioner as cp
+
+    proj = tmp_path / "banking-loan-agent"
+    (proj / "deployments").mkdir(parents=True)
+    (proj / ".wizard_state.json").write_text(json.dumps({
+        "agent_name": "banking-loan-agent",
+        "cloud": "gcp",
+        "platform": "google_cloud",
+        "gcp_project": "devfrontierai",
+        "region": "us-central1",
+        "registered_sources": [{
+            "id": "banking_loan_pg",
+            "type": "postgresql",
+            "properties": {"host": "35.226.157.71", "port": 5432, "database": "banking_loan_sample", "password": "${akv:pg-password}"},
+        }],
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(cp, "_find_cli", lambda name: "gcloud")
+    deleted_cmds = []
+
+    def fake_try(cmd):
+        if cmd[1:4] == ["sql", "instances", "list"]:
+            return 0, json.dumps([{"name": "af-pg-banking-lo", "ipAddresses": [{"ipAddress": "35.226.157.71"}]}]), ""
+        deleted_cmds.append(cmd)
+        return 0, "", ""
+
+    monkeypatch.setattr(cp, "_try_cli", fake_try)
+    prompts = []
+    report = cp.cleanup_project_resources(
+        proj,
+        confirm_fn=lambda q: (prompts.append(q), True)[1],
+        dry_run=False,
+    )
+    assert any("af-pg-banking-lo" in q and "pg-password" in q for q in prompts)
+    assert report["database"]["deleted"] is True
+    assert any(cmd[1:4] == ["sql", "instances", "delete"] and "af-pg-banking-lo" in cmd for cmd in deleted_cmds)
+    assert any(cmd[1:3] == ["secrets", "delete"] and "pg-password" in cmd for cmd in deleted_cmds)
+    updated_state = json.loads((proj / ".wizard_state.json").read_text(encoding="utf-8"))
+    assert updated_state["completed_step"] == 0
+    assert updated_state["registered_sources"] == []
+    assert "deployment" not in updated_state
+
+    # User-owned datasource ('ds_choice' == 'own') must still be preserved
+    own_proj = tmp_path / "own-db-agent"
+    own_proj.mkdir()
+    (own_proj / ".wizard_state.json").write_text(json.dumps({
+        "agent_name": "own-db-agent",
+        "cloud": "gcp",
+        "platform": "google_cloud",
+        "gcp_project": "devfrontierai",
+        "ds_choice": "own",
+        "registered_sources": [{
+            "id": "corp_pg",
+            "type": "postgresql",
+            "properties": {"host": "10.0.0.5", "port": 5432, "database": "corp_prod", "password": "${akv:pg-password}"},
+        }],
+    }), encoding="utf-8")
+    own_report = cp.cleanup_project_resources(own_proj, confirm_fn=lambda _q: True, dry_run=False)
+    assert own_report["database"]["skipped"] is True
