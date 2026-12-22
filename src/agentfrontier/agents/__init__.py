@@ -47,6 +47,13 @@ from .local_mcp import start_local_mcp, status_local_mcp, stop_local_mcp
 from .mcp_http import AgentFrontierMCPHandler, create_mcp_fastapi_app
 from .nl2sql import KnowledgeGraphSQLGenerator, MetadataKnowledgeGraph
 from .sample_dbs import SAMPLE_DOMAINS, create_postgres_sample_db, list_sample_domains
+from .cloud_provisioner import (
+    CLOUD_DEFAULTS,
+    deploy_cloud_model,
+    deploy_local_webapp,
+    keyvault_setup_instructions,
+    provision_cloud_database,
+)
 from .wizard import run_agent_wizard
 from .templates import (
     ARCHITECTURE_PATTERNS,
@@ -122,6 +129,11 @@ __all__ = [
     "deploy_mcp_from_spec",
     "init_agent_project",
     "list_sample_domains",
+    "CLOUD_DEFAULTS",
+    "deploy_cloud_model",
+    "deploy_local_webapp",
+    "keyvault_setup_instructions",
+    "provision_cloud_database",
     "run_agent_wizard",
     "start_local_mcp",
     "status_local_mcp",

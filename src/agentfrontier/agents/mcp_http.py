@@ -14,6 +14,7 @@ policy enforcement, :class:`SemanticCache`, and per-call diagnostics.
 """
 
 import json
+import os
 import time
 from typing import Any
 
@@ -331,5 +332,46 @@ def create_mcp_fastapi_app(
             "sources": list(handler.toolkits.keys()),
             "tools": list(handler.tools.keys()),
         }
+
+    @mcp_app.post("/tools/{tool_name}")
+    async def rest_tool_endpoint(tool_name: str, request: Request) -> Response:
+        """OpenAPI-compatible REST bridge to AgentFrontier MCP tools (used by GCP Playbooks)."""
+        try:
+            identity = authenticator.authenticate(request.headers)
+        except AgentFrontierError as exc:
+            if (
+                os.environ.get("MCP_ALLOW_OPENAPI_PLAYBOOK", "true").lower() == "true"
+                and not request.headers.get("x-api-key")
+            ):
+                from .auth import AuthenticatedIdentity
+
+                identity = AuthenticatedIdentity(
+                    identity_type="openapi_bridge",
+                    subject="gcp-dialogflow-playbook",
+                    name="gcp-dialogflow-playbook",
+                )
+            else:
+                return Response(
+                    content=json.dumps({"error": exc.code, "message": str(exc)}),
+                    status_code=401,
+                    media_type="application/json",
+                )
+        body = await request.json() if await request.body() else {}
+        rpc = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": body},
+        }
+        status_code, res = handler.handle_jsonrpc(rpc, identity=identity)
+        payload: Any = res or {}
+        if isinstance(payload, dict) and "result" in payload and isinstance(payload["result"], dict):
+            content_list = payload["result"].get("content") or []
+            if content_list and isinstance(content_list[0], dict) and "text" in content_list[0]:
+                try:
+                    payload = json.loads(content_list[0]["text"])
+                except Exception:
+                    payload = {"text": content_list[0]["text"]}
+        return Response(content=json.dumps(payload, default=str), status_code=status_code, media_type="application/json")
 
     return mcp_app

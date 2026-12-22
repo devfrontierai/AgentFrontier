@@ -558,21 +558,302 @@ class AWSBedrockDeployer(_ManifestDeployer):
 
 
 class GoogleCloudDeployer(_ManifestDeployer):
-    """Deploys AgentFrontier agents + 1-to-1 MCP gateway metadata for Google Cloud Vertex AI / ADK."""
+    """Deploys AgentFrontier agents + 1-to-1 Cloud Run MCP gateway metadata for Google Cloud Vertex AI / ADK."""
 
     def __init__(self):
         super().__init__(AgentPlatform.GOOGLE_ADK)
 
+    def validate_config(self, config: DeploymentConfig) -> None:
+        if config.endpoint and not config.endpoint.startswith("https://"):
+            raise AgentFrontierError.invalid_config("Google Cloud Vertex AI endpoint must start with https://")
+        location = str(config.extra.get("location") or "us-central1").strip()
+        if not location:
+            raise AgentFrontierError.invalid_config("Google Cloud location/region is required")
+
     def _build_manifest(self, dep_id: str, specs: list[AgentSpec], strategy: str | None, config: DeploymentConfig) -> dict[str, Any]:
         manifest = super()._build_manifest(dep_id, specs, strategy, config)
+        gcp_project = str(config.extra.get("gcp_project") or config.project_name or "").strip()
+        location = str(config.extra.get("location") or "us-central1").strip()
+        cloud_run_mcp = f"{specs[0].name}-mcp" if specs else "agentfrontier-mcp"
         manifest["google_cloud"] = {
             "service": "aiplatform.googleapis.com",
-            "location": config.extra.get("location") or "us-central1",
+            "project_id": gcp_project,
+            "location": location,
+            "cloud_run_mcp_service": cloud_run_mcp,
             "mcp_server_url": config.mcp_server_url or "",
             "secret_manager_resource": config.keyvault_url or "",
             "runtime": "vertex_ai_agent_engine",
+            "portal_url": f"https://console.cloud.google.com/vertex-ai?project={gcp_project}",
         }
         return manifest
+
+    def _find_gcloud(self) -> str | None:
+        gc = shutil.which("gcloud")
+        if gc:
+            return gc
+        if os.name == "nt":
+            win_gc = Path.home() / "AppData" / "Local" / "Google" / "Cloud SDK" / "google-cloud-sdk" / "bin" / "gcloud.CMD"
+            if win_gc.exists():
+                return str(win_gc)
+        return None
+
+    def _get_gcp_access_token(self) -> str:
+        gc = self._find_gcloud()
+        if not gc:
+            return ""
+        try:
+            return subprocess.check_output([gc, "auth", "print-access-token"], text=True, timeout=15).strip()
+        except Exception:
+            return ""
+
+    def _register_dialogflow_agent(
+        self,
+        *,
+        token: str,
+        gcp_project: str,
+        location: str,
+        spec: AgentSpec,
+        mcp_server_url: str,
+    ) -> tuple[str, str]:
+        """Idempotently create/update a Conversational Agent in Vertex AI / Dialogflow CX v3."""
+        df_loc = location if location in ("us-central1", "us-east1", "us-west1", "europe-west1", "asia-northeast1", "global") else "global"
+        host = "dialogflow.googleapis.com" if df_loc == "global" else f"{df_loc}-dialogflow.googleapis.com"
+        parent = f"projects/{gcp_project}/locations/{df_loc}"
+        base_url = f"https://{host}/v3/{parent}/agents"
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "x-goog-user-project": gcp_project,
+        }
+
+        existing_name = ""
+        req_list = urllib.request.Request(base_url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req_list, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                for ag in data.get("agents") or []:
+                    if ag.get("displayName") == spec.name:
+                        existing_name = ag.get("name", "")
+                        break
+        except urllib.error.HTTPError:
+            pass
+
+        desc = (
+            f"{spec.role}: {spec.instructions[:240]} "
+            f"| Model: {spec.llm_config.model} "
+            + (f"| AgentFrontier MCP: {mcp_server_url}" if mcp_server_url else "")
+        ).strip()
+        payload = json.dumps({
+            "displayName": spec.name,
+            "defaultLanguageCode": "en",
+            "timeZone": "America/Los_Angeles",
+            "description": desc[:500],
+        }).encode("utf-8")
+
+        if existing_name:
+            patch_url = f"https://{host}/v3/{existing_name}?updateMask=description"
+            req_patch = urllib.request.Request(patch_url, data=payload, headers=headers, method="PATCH")
+            with urllib.request.urlopen(req_patch, timeout=20) as resp:
+                ag_out = json.loads(resp.read().decode("utf-8"))
+                remote_name = ag_out.get("name", existing_name)
+        else:
+            req_create = urllib.request.Request(base_url, data=payload, headers=headers, method="POST")
+            with urllib.request.urlopen(req_create, timeout=20) as resp:
+                ag_out = json.loads(resp.read().decode("utf-8"))
+                remote_name = ag_out.get("name", "")
+
+        agent_short_id = remote_name.rsplit("/", 1)[-1] if remote_name else spec.name
+
+        # Attach OpenAPI Tool + Generative Playbook so the agent is immediately testable in GCP Console
+        if remote_name:
+            mcp_base = mcp_server_url.rstrip("/")
+            if mcp_base.endswith("/mcp"):
+                mcp_base = mcp_base[:-4]
+            tool_name_res = ""
+            if mcp_base:
+                openapi_yaml = (
+                    "openapi: 3.0.0\n"
+                    "info:\n"
+                    f"  title: {spec.name} AgentFrontier MCP\n"
+                    "  version: '1.0.0'\n"
+                    "servers:\n"
+                    f"  - url: {mcp_base}\n"
+                    "paths:\n"
+                    "  /tools/list_sources:\n"
+                    "    post:\n"
+                    "      operationId: list_sources\n"
+                    "      summary: List governed enterprise datasources\n"
+                    "      responses:\n"
+                    "        '200':\n"
+                    "          description: OK\n"
+                    "          content:\n"
+                    "            application/json:\n"
+                    "              schema:\n"
+                    "                type: object\n"
+                    "                additionalProperties: true\n"
+                    "  /tools/generate_sql:\n"
+                    "    post:\n"
+                    "      operationId: generate_sql\n"
+                    "      summary: Generate governed PostgreSQL SQL from a natural-language question\n"
+                    "      requestBody:\n"
+                    "        required: true\n"
+                    "        content:\n"
+                    "          application/json:\n"
+                    "            schema:\n"
+                    "              type: object\n"
+                    "              properties:\n"
+                    "                question: { type: string }\n"
+                    "                source: { type: string }\n"
+                    "      responses:\n"
+                    "        '200':\n"
+                    "          description: OK\n"
+                    "          content:\n"
+                    "            application/json:\n"
+                    "              schema:\n"
+                    "                type: object\n"
+                    "                additionalProperties: true\n"
+                    "  /tools/run_query:\n"
+                    "    post:\n"
+                    "      operationId: run_query\n"
+                    "      summary: Execute SQL with AgentFrontier PII masking & governance\n"
+                    "      requestBody:\n"
+                    "        required: true\n"
+                    "        content:\n"
+                    "          application/json:\n"
+                    "            schema:\n"
+                    "              type: object\n"
+                    "              properties:\n"
+                    "                sql: { type: string }\n"
+                    "                source: { type: string }\n"
+                    "      responses:\n"
+                    "        '200':\n"
+                    "          description: OK\n"
+                    "          content:\n"
+                    "            application/json:\n"
+                    "              schema:\n"
+                    "                type: object\n"
+                    "                additionalProperties: true\n"
+                )
+                tools_url = f"https://{host}/v3/{remote_name}/tools"
+                tool_body_obj = {
+                    "displayName": "agentfrontier_mcp",
+                    "description": "AgentFrontier governed NL2SQL & PII-masked query tools",
+                    "openApiSpec": {"textSchema": openapi_yaml},
+                }
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(tools_url, headers=headers), timeout=20) as tlr:
+                        existing_tools = json.loads(tlr.read().decode("utf-8")).get("tools", [])
+                    existing_tool = next((t for t in existing_tools if t.get("displayName") == "agentfrontier_mcp"), None)
+                    if existing_tool:
+                        t_patch = f"https://{host}/v3/{existing_tool['name']}?updateMask=openApiSpec,description"
+                        with urllib.request.urlopen(
+                            urllib.request.Request(t_patch, data=json.dumps(tool_body_obj).encode("utf-8"), headers=headers, method="PATCH"),
+                            timeout=20,
+                        ) as tr:
+                            tool_name_res = json.loads(tr.read().decode("utf-8")).get("name", existing_tool["name"])
+                    else:
+                        with urllib.request.urlopen(
+                            urllib.request.Request(tools_url, data=json.dumps(tool_body_obj).encode("utf-8"), headers=headers, method="POST"),
+                            timeout=20,
+                        ) as tr:
+                            tool_name_res = json.loads(tr.read().decode("utf-8")).get("name", "")
+                except Exception:
+                    pass
+
+            pb_url = f"https://{host}/v3/{remote_name}/playbooks"
+            steps = (
+                [
+                    {"text": "Never ask the user for a database or data source name. Always call ${TOOL:agentfrontier_mcp} action list_sources first to discover available enterprise data sources."},
+                    {"text": "Select the relevant source id from list_sources and call ${TOOL:agentfrontier_mcp} action generate_sql with the user's question and source."},
+                    {"text": "Call ${TOOL:agentfrontier_mcp} action run_query with the generated SQL and source."},
+                    {"text": "Present the governed, PII-masked results clearly to the user in a conversational text response without ending the session."},
+                ]
+                if tool_name_res
+                else [{"text": "Answer enterprise user questions accurately and never expose raw PII."}]
+            )
+            pb_body: dict[str, Any] = {
+                "displayName": "AgentFrontier Governed Analyst",
+                "goal": spec.instructions[:400],
+                "instruction": {"steps": steps},
+            }
+            if tool_name_res:
+                pb_body["referencedTools"] = [tool_name_res]
+            try:
+                with urllib.request.urlopen(urllib.request.Request(pb_url, headers=headers), timeout=20) as pblr:
+                    existing_pbs = json.loads(pblr.read().decode("utf-8")).get("playbooks", [])
+                # Create a fresh playbook (Dialogflow v3 PATCH rejects referencedTools updates on existing playbooks),
+                # switch startPlaybook to it, and clean up prior AgentFrontier playbooks.
+                tmp_name = f"AgentFrontier Governed Analyst ({int(time.time())})"
+                pb_create_body = {**pb_body, "displayName": tmp_name}
+                with urllib.request.urlopen(
+                    urllib.request.Request(pb_url, data=json.dumps(pb_create_body).encode("utf-8"), headers=headers, method="POST"),
+                    timeout=20,
+                ) as pbr:
+                    pb_name = json.loads(pbr.read().decode("utf-8")).get("name", "")
+                if pb_name:
+                    sp_patch = f"https://{host}/v3/{remote_name}?updateMask=startPlaybook"
+                    sp_data = json.dumps({"startPlaybook": pb_name}).encode("utf-8")
+                    urllib.request.urlopen(urllib.request.Request(sp_patch, data=sp_data, headers=headers, method="PATCH"), timeout=20).close()
+                    for old_pb in existing_pbs:
+                        if str(old_pb.get("displayName", "")).startswith("AgentFrontier Governed Analyst") and old_pb.get("name") != pb_name:
+                            try:
+                                urllib.request.urlopen(
+                                    urllib.request.Request(f"https://{host}/v3/{old_pb['name']}", headers=headers, method="DELETE"),
+                                    timeout=20,
+                                ).close()
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+        portal = f"https://conversational-agents.cloud.google.com/projects/{gcp_project}/locations/{df_loc}/agents/{agent_short_id}"
+        return remote_name, portal
+
+    def deploy(
+        self,
+        specs: list[AgentSpec],
+        strategy: str | None,
+        config: DeploymentConfig,
+    ) -> DeploymentResult:
+        self.validate_config(config)
+        if not config.dry_run:
+            has_creds = bool(
+                config.api_key
+                or os.environ.get("GOOGLE_API_KEY")
+                or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+                or self._find_gcloud()
+            )
+            if not has_creds:
+                raise AgentFrontierError(
+                    AgentFrontierError.AUTH_FAILED,
+                    "Remote Google Cloud deployment requires 'gcloud' CLI / ADC, GOOGLE_APPLICATION_CREDENTIALS, or GOOGLE_API_KEY (or pass --dry-run).",
+                )
+        res = super().deploy(specs, strategy, config)
+        gcp_project = str(config.extra.get("gcp_project") or config.project_name or "").strip()
+        location = str(config.extra.get("location") or "us-central1").strip()
+        portal_url = f"https://console.cloud.google.com/vertex-ai?project={gcp_project}"
+        if not config.dry_run:
+            res.mode = "remote_vertex_ai"
+            res.endpoint = config.endpoint or f"https://{location}-aiplatform.googleapis.com"
+            token = self._get_gcp_access_token()
+            if token and gcp_project and specs:
+                try:
+                    remote_name, df_portal = self._register_dialogflow_agent(
+                        token=token,
+                        gcp_project=gcp_project,
+                        location=location,
+                        spec=specs[0],
+                        mcp_server_url=config.mcp_server_url or "",
+                    )
+                    if remote_name:
+                        res.agents[0].remote_agent_id = remote_name
+                        portal_url = df_portal
+                except Exception as exc:
+                    res.metadata["remote_registration_warning"] = str(exc)
+        res.metadata["gcp_project"] = gcp_project
+        res.metadata["location"] = location
+        res.metadata["portal_url"] = portal_url
+        return res
 
 
 class AgentDeployer:

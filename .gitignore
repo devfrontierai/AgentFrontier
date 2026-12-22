@@ -30,3 +30,5 @@ examples/data/
 .vscode/
 .DS_Store
 Thumbs.db
+
+sampleagents/tmp/

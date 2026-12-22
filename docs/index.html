@@ -473,15 +473,19 @@
             </div>
           </div>
           <p>
-            After downloading <code>agentfrontier-0.6.1-py3-none-any.whl</code> or <code>agentfrontier-0.6.1.tar.gz</code> (or cloning from GitHub):
+            After downloading <code>agentfrontier-0.6.2-py3-none-any.whl</code> or <code>agentfrontier-0.6.2.tar.gz</code> (or cloning from GitHub), uninstall any prior version first for a clean upgrade:
           </p>
-          <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># Install binary wheel with Local MCP + PostgreSQL support (recommended)
-pip install "agentfrontier-0.6.1-py3-none-any.whl[mcp,postgres]"
+          <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># 1. Uninstall any previous version first (recommended for clean upgrade)
+pip uninstall -y agentfrontier
 
-# Or install from source tarball (.tar.gz)
-pip install "agentfrontier-0.6.1.tar.gz[mcp,postgres]"
+# 2. Install or upgrade from the downloaded binary wheel (.whl) with Local MCP + PostgreSQL support
+pip install --upgrade --no-cache-dir "agentfrontier-0.6.2-py3-none-any.whl[mcp,postgres]"
 
-# Open this complete HTML documentation in your browser anytime:
+# Or install/upgrade from the source tarball (.tar.gz)
+pip install --upgrade --no-cache-dir "agentfrontier-0.6.2.tar.gz[mcp,postgres]"
+
+# 3. Verify version &amp; open this complete HTML documentation in your browser anytime:
+agentfrontier --version
 agentfrontier docs --open</code></pre></div>
           <div class="callout">
             <strong>Local Browser Link:</strong> Running <code>agentfrontier docs</code> prints the exact local <code>file:///...</code> path to this HTML documentation and the bundled <code>AgentFrontier_Quick_Developer_Guide.pdf</code>. Passing <code>--open</code> launches it in your default browser immediately.
@@ -657,19 +661,29 @@ agentfrontier docs --open</code></pre></div>
             </svg>
           </figure>
 
-          <h3>Step 1 — Select Sample PostgreSQL DB &amp; Seed on Azure PostgreSQL</h3>
+          <h3>Step 0 &amp; Step 1 — Environment (Local vs Cloud), Datasource &amp; Key Vault</h3>
           <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>$ agentfrontier wizard
-=== STEP 1: Select Sample PostgreSQL Databases &amp; Deploy ===
-Select 1, 2, or more databases: 3
-PostgreSQL target environment (cloud|local) [cloud]: cloud
-Cloud PostgreSQL Host: devfrontier-pg-recon-8954.postgres.database.azure.com
-Azure Key Vault URL: https://devfrontier-kv-8954.vault.azure.net/
-Key Vault secret name: pg-password
-Deploy and seed selected sample database(s) in PostgreSQL now? (y/n) [y]: y
-  -&gt; Ready: banking_credit_card on devfrontier-pg-recon-8954.postgres.database.azure.com</code></pre></div>
+  NOTE: Values in [example: ...] are samples — use your own env.
+=== Environment &amp; Target Platform (asked once for entire flow) ===
+Where will you run &amp; deploy? (local|cloud) [example: cloud]: cloud
+Which cloud? (azure|aws|gcp) [example: azure]: azure
+AZURE Region / Location [example: eastus2]: eastus2
+Azure Resource Group [example: devfrontierai]: devfrontierai
 
-          <h3>Step 2 — Task Spec, Governance &amp; Visual Architecture</h3>
-          <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>=== STEP 2: Agent Specification, Governance &amp; Architecture ===
+=== STEP 1: Data Source Setup ===
+Do you have your own datasource or want a sample datasource? (own|sample) [example: sample]: sample
+Select 1, 2, or more sample databases: 1
+Do you already have a PostgreSQL instance? (y/n) [example: y]: n
+Automatically provision PostgreSQL + Secret Store + sample DB on AZURE? (y/n) [example: y]: y
+  -&gt; Cloud PostgreSQL ready + Key Vault RBAC setup instructions printed!</code></pre></div>
+
+          <h3>Step 2 — AI Model (Cloud vs Local), Governance &amp; Visual Architecture</h3>
+          <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code>=== STEP 2: AI Model, Agent Specification &amp; Governance ===
+Use a cloud or local AI model? (cloud|local) [example: cloud]: cloud
+Cloud AI Model Name (AZURE) [example: gpt-4.1-mini]: gpt-4.1-mini
+Deploy/enable model 'gpt-4.1-mini' on AZURE automatically? (y/n) [example: n]: y
+  -&gt; Model 'gpt-4.1-mini' status: deployed
+  (Note: In local mode, conversational agents deploy as webapp.py + local MCP.)
 What do you want your agent to do with this data?
 &gt; Analyze cardholders at risk of credit card payment default and recommend card usage/offers
 Agent name: banking-creditcard-analyst
@@ -716,6 +730,44 @@ Target cloud/framework: microsoft_foundry
 Currently, there is one credit card user identified at high risk of default:
 - Holder: Lucas Meyer (Email: masked for privacy, Phone: masked for privacy)
 - Card ID: CC-4002 (Gold) | Credit Limit: $8000 | Balance: $7600 | Utilization: 95% | Flagged Tx: 1"</code></pre></div>
+
+          <h3>5B. Google Cloud Example — Banking Loan Analyst (Cloud Run MCP + Playbook)</h3>
+          <p>
+            The exact same wizard and <code>AgentFrontier.deploy()</code> SDK method also provision and deploy end-to-end on <strong>Google Cloud</strong> (Cloud SQL PostgreSQL + Secret Manager + Cloud Run 1-to-1 MCP + Dialogflow CX Conversational Agent + Generative Playbook):
+          </p>
+          <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># Launch the interactive wizard (Windows / Linux)
+sampleagents\create_any_agent.bat      # or ./sampleagents/create_any_agent.sh
+
+# Step 0: Environment &amp; Project
+#   Project: new  |  Name: banking-loan-agent  |  Mode: cloud  |  Cloud: gcp
+#   GCP Project: devfrontierai  |  Region: us-central1
+
+# Step 1: Enterprise Data Source Setup
+#   Datasource: sample -&gt; banking-loan (auto-provisions Cloud SQL af-pg-banking-lo,
+#   authorizes 0.0.0.0/0 for Cloud Run, stores pg-password in Secret Manager, seeds tables)
+
+# Step 2: AI Model, Spec &amp; Governance
+#   Model: gemini-2.5-flash  |  Type: conversational  |  Auth: oauth2
+#   Policy: default_banking_policy.json (masks email, phone, ssn)
+
+# Step 3: Unified SDK Deployment (AgentFrontier.deploy)
+#   1. Generates 1-to-1 MCP bundle &amp; deploys to Cloud Run (banking-loan-agent-mcp)
+#   2. Grants roles/secretmanager.secretAccessor to Compute SA
+#   3. Registers Dialogflow CX Agent + OpenAPI Tool (agentfrontier_mcp) + startPlaybook</code></pre></div>
+          <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># Verified live response from GCP Conversational Agents Console ("list all the users"):
+- Customer ID: CUST-101 | Full Name: Elena Rostova | Email: *********************.com | Credit Score: 760
+- Customer ID: CUST-102 | Full Name: Devon Brooks  | Email: ********************.com  | Credit Score: 620
+- Customer ID: CUST-103 | Full Name: Aarav Patel   | Email: *******************.com   | Credit Score: 715</code></pre></div>
+
+          <h3>5C. Wizard Lifecycle — Resume, Delete &amp; Step-by-Step Cloud Cleanup</h3>
+          <p>
+            Every wizard project persists progress in <code>.wizard_state.json</code>. When you launch <code>create_any_agent</code>, existing projects under <code>tmp/agentfrontier/</code> are listed in a table (Name, Environment, Cloud/Platform, Last Step, Path):
+          </p>
+          <ul>
+            <li><strong>Resume:</strong> Continues from the next incomplete step without re-entering earlier configuration or re-provisioning existing cloud databases.</li>
+            <li><strong>Delete (Step-by-Step Cleanup):</strong> Prompts before removing each AgentFrontier-deployed resource: (1) Remote Agent (Foundry / Dialogflow CX), (2) Dedicated 1-to-1 MCP (Container App / Cloud Run), and (3) AgentFrontier-provisioned / sample PostgreSQL + Secret Manager or Key Vault secret — while <strong>always preserving user-owned (<code>own</code>) datasources</strong>.</li>
+            <li><strong>Keep vs Remove Local Folder:</strong> If you keep the local folder after cloud cleanup, <code>.wizard_state.json</code> and <code>deploy.json</code> automatically reset so you can cleanly <strong>Resume</strong> and redeploy later.</li>
+          </ul>
         </section>
 
         <section id="deploy-any-cloud">
@@ -737,9 +789,9 @@ Currently, there is one credit card user identified at high risk of default:
                 <td><code>agentfrontier deploy &lt;dir&gt; --platform aws_bedrock --endpoint https://bedrock-agent.us-east-1.amazonaws.com</code></td>
               </tr>
               <tr>
-                <td><strong>Google Cloud Vertex AI</strong> (Google ADK)</td>
+                <td><strong>Google Cloud Vertex AI</strong> (Conversational Agents / ADK)</td>
                 <td><code>google_cloud</code> / <code>google_adk</code></td>
-                <td><code>google_adk.manifest.json</code> (<code>aiplatform.googleapis.com</code> Vertex AI Agent Engine + Cloud Run MCP bundle)</td>
+                <td>Dialogflow CX Agent + Generative Playbook (<code>startPlaybook</code>) + OpenAPI Tool + 1-to-1 Cloud Run MCP (<code>&lt;agent&gt;-mcp</code>) + Secret Manager + Cloud SQL</td>
                 <td><code>agentfrontier deploy &lt;dir&gt; --platform google_cloud --endpoint https://us-central1-aiplatform.googleapis.com</code></td>
               </tr>
               <tr>

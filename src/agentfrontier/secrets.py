@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -144,6 +146,68 @@ class AzureKeyVaultSecretResolver(SecretResolver):
             raise AgentFrontierError.invalid_config("az CLI returned empty Key Vault token")
         return out
 
+    def _resolve_gcp_secret(self, name: str) -> str:
+        # Format: projects/<project>/secrets/<secret>/versions/<version> or projects/<project>/secrets/<secret>
+        import base64
+
+        parts = [p for p in self.vault_url.strip("/").split("/") if p]
+        project = parts[1] if len(parts) >= 2 and parts[0] == "projects" else ""
+        secret = parts[3] if len(parts) >= 4 and parts[2] == "secrets" else name
+        version = parts[5] if len(parts) >= 6 and parts[4] == "versions" else "latest"
+
+        # 1) Cloud Run / GCE Metadata Server + Secret Manager REST API (no gcloud CLI needed)
+        if project:
+            try:
+                tok_req = urllib.request.Request(
+                    "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+                    headers={"Metadata-Flavor": "Google"},
+                )
+                with urllib.request.urlopen(tok_req, timeout=3) as resp:
+                    token = json.loads(resp.read().decode("utf-8")).get("access_token", "")
+                if token:
+                    sm_url = f"https://secretmanager.googleapis.com/v1/projects/{project}/secrets/{urllib.parse.quote(secret)}/versions/{version}:access"
+                    sm_req = urllib.request.Request(sm_url, headers={"Authorization": f"Bearer {token}"})
+                    with urllib.request.urlopen(sm_req, timeout=10) as sm_resp:
+                        sm_data = json.loads(sm_resp.read().decode("utf-8"))
+                    b64_payload = (sm_data.get("payload") or {}).get("data") or ""
+                    if b64_payload:
+                        val = base64.b64decode(b64_payload).decode("utf-8")
+                        self._cache[name] = val
+                        return val
+            except Exception:
+                pass
+
+        # 2) Local developer fallback via gcloud CLI
+        gcloud_bin = shutil.which("gcloud")
+        if not gcloud_bin and os.name == "nt":
+            win_gc = Path.home() / "AppData" / "Local" / "Google" / "Cloud SDK" / "google-cloud-sdk" / "bin" / "gcloud.CMD"
+            if win_gc.exists():
+                gcloud_bin = str(win_gc)
+        gcloud_bin = gcloud_bin or "gcloud"
+        cmd = [gcloud_bin, "secrets", "versions", "access", version, f"--secret={secret}"]
+        if project:
+            cmd.append(f"--project={project}")
+        try:
+            val = subprocess.check_output(cmd, text=True, timeout=15).strip()
+        except Exception as e:
+            raise AgentFrontierError.invalid_config(f"failed to resolve GCP Secret Manager secret '{secret}': {e}") from None
+        if not val:
+            raise AgentFrontierError.invalid_config(f"GCP Secret Manager secret '{secret}' returned empty value")
+        self._cache[name] = val
+        return val
+
+    def _resolve_aws_secret(self, name: str) -> str:
+        aws_bin = shutil.which("aws") or "aws"
+        cmd = [aws_bin, "secretsmanager", "get-secret-value", "--secret-id", self.vault_url, "--query", "SecretString", "--output", "text"]
+        try:
+            val = subprocess.check_output(cmd, text=True, timeout=15).strip()
+        except Exception as e:
+            raise AgentFrontierError.invalid_config(f"failed to resolve AWS Secrets Manager secret '{name}': {e}") from None
+        if not val:
+            raise AgentFrontierError.invalid_config(f"AWS Secrets Manager secret '{name}' returned empty value")
+        self._cache[name] = val
+        return val
+
     def resolve(self, reference: str) -> str:
         name = J.jtrim(reference)
         if name in self._cache:
@@ -152,6 +216,11 @@ class AzureKeyVaultSecretResolver(SecretResolver):
         if env_override:
             self._cache[name] = env_override
             return env_override
+
+        if self.vault_url.startswith("projects/"):
+            return self._resolve_gcp_secret(name)
+        if self.vault_url.startswith("arn:aws:secretsmanager:"):
+            return self._resolve_aws_secret(name)
 
         token: str | None = None
         if self.use_managed_identity:

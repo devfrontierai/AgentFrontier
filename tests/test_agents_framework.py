@@ -682,32 +682,34 @@ def test_generalized_wizard_multi_db_and_visual_architecture(tmp_path: Path, mon
 
     proj_dir = tmp_path / "risk_compliance_agent"
     answers = iter([
+        "risk-compliance-agent",  # agent project name (first)
+        str(proj_dir),            # project dir (first)
+        "cloud",  # env_mode (asked once)
+        "azure",  # cloud (asked once)
+        "eastus2",  # region
+        "devfrontierai",  # resource group
+        "https://acct.services.ai.azure.com/api/projects/risk-proj",  # Foundry endpoint
+        "sample",  # sample datasource
         "7,12",  # insurance-policy + fraud-aml
-        "local",
+        "y",  # already has PostgreSQL
         "localhost",
         "5432",
         "postgres",
         "prefer",
-        "secret",
+        "",  # no Key Vault URI
+        "secret",  # password
         "y",  # seed DBs
+        "gpt-4.1-mini",  # cloud model name (no re-asking cloud vs local!)
+        "n",  # skip auto model deploy
         "Reconcile insurance policies against AML alerts and notify compliance analysts",
-        "risk-compliance-agent",
-        str(proj_dir),
         "conversational",
         "entra",
-        "microsoft_foundry",
-        "mock",
-        "gpt-4.1-mini",
         "",  # built-in default governance
         "y",  # deploy now
-        "microsoft_foundry",  # deploy platform
         "prod",
-        "https://acct.services.ai.azure.com/api/projects/risk-proj",
-        "devfrontierai",
-        "y",  # dry-run
     ])
     buf = io.StringIO()
-    res = run_agent_wizard(input_fn=lambda _: next(answers), output_stream=buf)
+    res = run_agent_wizard(input_fn=lambda _: next(answers), output_stream=buf, projects_root=tmp_path, dry_run=True)
     rendered = buf.getvalue()
 
     assert res["selected_domains"] == ["insurance-policy", "fraud-aml"]
@@ -718,6 +720,20 @@ def test_generalized_wizard_multi_db_and_visual_architecture(tmp_path: Path, mon
     assert "fraud_aml_pg" in rendered
     assert res["deployment"]["status"] == "deployed"
     assert res["deployment"]["metadata"]["dedicated_mcp"]["relation"] == "1-to-1"
+
+
+def test_sdk_cloud_provisioner_and_local_webapp(tmp_path: Path) -> None:
+    from agentfrontier.sdk import AgentFrontier
+
+    af = AgentFrontier.create()
+    for cloud in ("azure", "aws", "gcp"):
+        db_res = af.provision_cloud_database(cloud, server_name="af-demo-pg", dry_run=True)
+        assert db_res["status"] == "dry_run_planned"
+        assert db_res["cloud"] == cloud
+        assert "keyvault_instructions" in db_res
+        mod_res = af.deploy_cloud_model(cloud, dry_run=True)
+        assert mod_res["status"] == "dry_run_planned"
+        assert mod_res["cloud"] == cloud
 
 
 def test_local_mcp_start_status_stop(tmp_path: Path, capsys) -> None:

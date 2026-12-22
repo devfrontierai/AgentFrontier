@@ -5,6 +5,14 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+## 0.6.2 (2026-12-22): Google Cloud Playbook + Cloud Run MCP, Resume/Cleanup & Updated Docs
+
+Implements **spec-v1.11.0**.
+
+* **Google Cloud End-to-End Deployment (`AgentFrontier.deploy`):** Added 1-to-1 Cloud Run MCP deployment (`banking-loan-agent-mcp`) with GCP Metadata Server + Secret Manager resolution (`roles/secretmanager.secretAccessor`), OpenAPI REST bridge (`/tools/*`), and Dialogflow CX Conversational Agent + OpenAPI Tool + Generative Playbook (`startPlaybook`).
+* **Wizard Resume & Step-by-Step Cloud Cleanup:** Added `.wizard_state.json` resume support, automatic Cloud SQL firewall (`0.0.0.0/0`) authorization, and step-by-step cloud cleanup (Remote Agent, Cloud Run/Container App MCP, and sample/provisioned PostgreSQL + Secret Manager/Key Vault secrets while preserving user-owned datasources) with automatic state reset.
+* **Updated Docs & Quick Developer Guide PDF:** Added Microsoft Foundry + GCP examples, Resume/Delete lifecycle docs, and uninstall/upgrade instructions (`pip uninstall -y agentfrontier` + `pip install --upgrade`).
+
 ## 0.6.1 (2026-12-18): 3-Cloud Support (Foundry, AWS Bedrock, Google Cloud) & Packaged Docs
 
 Implements **spec-v1.11.0**.

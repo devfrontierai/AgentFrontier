@@ -355,8 +355,14 @@ class AgentFrontier:
             self._deployer = AgentDeployer(af=self)
         return self._deployer
 
-    def deploy(self, target, config=None):
-        """Deploy an agent, :class:`AgentSpec`, or :class:`MultiAgentOrchestrator` via AgentFrontier."""
+    def deploy(self, target, config=None, **kwargs):
+        """Deploy an agent project directory, :class:`AgentSpec`, or :class:`MultiAgentOrchestrator` via AgentFrontier."""
+        if isinstance(target, (str, Path)):
+            from .agents.templates import deploy_from_spec
+
+            cfg = config if isinstance(config, dict) else {}
+            merged = {**cfg, **kwargs}
+            return deploy_from_spec(target, **merged)
         return self.agent_deployer().deploy(target, config=config)
 
     def deployment_status(self, deployment_id: str):
@@ -370,6 +376,30 @@ class AgentFrontier:
     def undeploy(self, deployment_id: str, config=None):
         """Stop / undeploy a deployment created by :meth:`deploy`."""
         return self.agent_deployer().undeploy(deployment_id, config=config)
+
+    def provision_cloud_database(self, cloud: str, **kwargs):
+        """Provision a managed cloud PostgreSQL instance and Key Vault / Secret Manager secret."""
+        from .agents.cloud_provisioner import provision_cloud_database
+
+        return provision_cloud_database(cloud, **kwargs)
+
+    def deploy_cloud_model(self, cloud: str, **kwargs):
+        """Deploy or enable an AI model on the selected cloud platform."""
+        from .agents.cloud_provisioner import deploy_cloud_model
+
+        return deploy_cloud_model(cloud, **kwargs)
+
+    def deploy_local_webapp(self, agent_dir: str | Path, **kwargs):
+        """Generate a local conversational web app and bind local AgentFrontier MCP."""
+        from .agents.cloud_provisioner import deploy_local_webapp
+
+        return deploy_local_webapp(agent_dir, **kwargs)
+
+    def cleanup_project(self, agent_dir: str | Path, **kwargs):
+        """Step-by-step cleanup of AgentFrontier-deployed cloud resources (preserving user datasources)."""
+        from .agents.cloud_provisioner import cleanup_project_resources
+
+        return cleanup_project_resources(agent_dir, **kwargs)
 
 
 def _auth_carries_target(d: SourceDefinition, method: str) -> bool:

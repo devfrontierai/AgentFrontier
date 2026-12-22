@@ -183,7 +183,7 @@ def _portal_url_for_platform(platform: str, project_name: str, endpoint: str | N
     if norm == AgentPlatform.AWS_AGENT_SDK:
         return f"https://console.aws.amazon.com/bedrock/home#/agents?project={project_name}"
     if norm == AgentPlatform.GOOGLE_ADK:
-        return f"https://console.cloud.google.com/vertex-ai/agent-builder?project={project_name}"
+        return f"https://console.cloud.google.com/vertex-ai?project={project_name}"
     return endpoint or f"http://localhost:8000/agents/{project_name}"
 
 
@@ -756,7 +756,7 @@ def deploy_mcp_from_spec(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Generate and deploy the dedicated 1-to-1 AgentFrontier MCP Container App for an agent."""
-    from .mcp_deploy import deploy_dedicated_mcp_container_app, generate_dedicated_mcp_bundle
+    from .mcp_deploy import deploy_dedicated_mcp_cloud_run, deploy_dedicated_mcp_container_app, generate_dedicated_mcp_bundle
 
     path, spec = load_agent_spec(spec_or_dir)
     deploy_json_path = path.parent / "deploy.json"
@@ -830,8 +830,15 @@ def deploy_from_spec(
     containerapp_env: str | None = None,
     auto_mcp: bool = True,
     dry_run: bool = False,
+    gcp_project: str | None = None,
+    location: str | None = None,
+    progress_fn: Any = None,
 ) -> DeploymentResult:
-    from .mcp_deploy import deploy_dedicated_mcp_container_app, generate_dedicated_mcp_bundle
+    from .mcp_deploy import deploy_dedicated_mcp_cloud_run, deploy_dedicated_mcp_container_app, generate_dedicated_mcp_bundle
+
+    def log(msg: str) -> None:
+        if progress_fn is not None:
+            progress_fn(msg)
 
     path, spec = load_agent_spec(spec_or_dir)
     deploy_json_path = path.parent / "deploy.json"
@@ -861,6 +868,7 @@ def deploy_from_spec(
 
     dedicated_mcp_info: dict[str, Any] = {}
     if auto_mcp and (spec.get("data_sources") or []):
+        log("  -> Generating 1-to-1 AgentFrontier MCP server bundle & governance policy...")
         policy_path = path.parent / (spec.get("policy_file") or "policy.json")
         policy_data = json.loads(policy_path.read_text(encoding="utf-8")) if policy_path.exists() else DEFAULT_POLICY
         bundle_dir = generate_dedicated_mcp_bundle(
@@ -893,7 +901,32 @@ def deploy_from_spec(
             resolved_mcp = mcp_dep.get("mcp_server_url") or resolved_mcp
             resolved_conn_id = mcp_dep.get("mcp_project_connection_id") or resolved_conn_id
             dedicated_mcp_info.update(mcp_dep)
+        elif (
+            not resolved_mcp
+            and not dry_run
+            and AgentPlatform.normalize(resolved_platform) == AgentPlatform.GOOGLE_ADK
+            and (gcp_project or deploy_cfg.get("gcp_project"))
+        ):
+            eff_gcp_proj = str(gcp_project or deploy_cfg.get("gcp_project"))
+            eff_gcp_loc = str(location or deploy_cfg.get("location") or "us-central1")
+            log(f"  -> Deploying 1-to-1 AgentFrontier MCP Server to Google Cloud Run ({eff_gcp_proj}/{eff_gcp_loc})...")
+            try:
+                gcp_mcp = deploy_dedicated_mcp_cloud_run(
+                    bundle_dir,
+                    agent_name=spec.get("name", "agentfrontier"),
+                    gcp_project=eff_gcp_proj,
+                    location=eff_gcp_loc,
+                    environment=resolved_env,
+                    keyvault_url=resolved_kv,
+                    llm_model=(spec.get("llm") or {}).get("model") or "gemini-2.5-flash",
+                )
+                resolved_mcp = gcp_mcp.get("mcp_server_url") or resolved_mcp
+                dedicated_mcp_info.update(gcp_mcp)
+            except Exception as exc:
+                log(f"  -> Cloud Run MCP deploy skipped/warning: {exc}")
+                dedicated_mcp_info["cloud_run_warning"] = str(exc)
 
+    log("  -> Building metadata Knowledge Graph & initializing AgentFrontier runtime...")
     af, target = build_from_spec(path)
 
     mcp_auth = (
@@ -921,10 +954,17 @@ def deploy_from_spec(
             "agent_auth": file_cfg.get("agent_auth") or deploy_cfg.get("agent_auth") or spec.get("agent_auth"),
             "config_file": str(config_json_path) if config_json_path.exists() else None,
             "deploy_file": str(deploy_json_path) if deploy_json_path.exists() else None,
+            "gcp_project": gcp_project or deploy_cfg.get("gcp_project") or resolved_project,
+            "location": location or deploy_cfg.get("location") or "us-central1",
         },
     )
+    log(f"  -> Deploying agent to '{resolved_platform}' ({'dry-run' if dry_run else 'remote'})...")
     result = af.deploy(target, cfg)
-    portal_url = _portal_url_for_platform(resolved_platform, resolved_project, result.endpoint or resolved_endpoint)
+    portal_url = result.metadata.get("portal_url") or _portal_url_for_platform(
+        resolved_platform,
+        gcp_project or deploy_cfg.get("gcp_project") or resolved_project,
+        result.endpoint or resolved_endpoint,
+    )
     result.metadata["portal_url"] = portal_url
     if dedicated_mcp_info:
         dedicated_mcp_info["mcp_server_url"] = resolved_mcp or ""
@@ -941,6 +981,11 @@ def deploy_from_spec(
             if dedicated_mcp_info.get("container_app_name"):
                 deploy_cfg["mcp"]["container_app_name"] = dedicated_mcp_info["container_app_name"]
         deploy_json_path.write_text(json.dumps(deploy_cfg, indent=2), encoding="utf-8")
+    dep_out_dir = path.parent / "deployments"
+    dep_out_dir.mkdir(parents=True, exist_ok=True)
+    dep_res_payload = result.to_dict()
+    dep_res_payload["portal_url"] = portal_url
+    (dep_out_dir / "deployment_result.json").write_text(json.dumps(dep_res_payload, indent=2), encoding="utf-8")
     return result
 
 
