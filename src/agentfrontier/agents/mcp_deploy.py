@@ -218,10 +218,10 @@ def _deploy_via_blob_bundle(
             capture_output=True, text=True, check=True,
         )
         created_sa = sa_name
-    if created_sa:
+    if created_sa or (sa_name and sa_name.startswith("afmcp")):
         prov_meta_file = bundle.parent / ".af_provisioned.json"
         existing_meta = json.loads(prov_meta_file.read_text(encoding="utf-8")) if prov_meta_file.exists() else {}
-        existing_meta["storage_account"] = created_sa
+        existing_meta["storage_account"] = created_sa or sa_name
         prov_meta_file.write_text(json.dumps(existing_meta, indent=2), encoding="utf-8")
 
     # 2. Package bundle as .tar.gz
@@ -520,6 +520,13 @@ def deploy_dedicated_mcp_container_app(
     if containerapp_env:
         cmd.extend(["--environment", containerapp_env])
 
+    def _list_names(subcmd: list[str]) -> set[str]:
+        p = subprocess.run([az_bin, *subcmd, "-g", resource_group, "--query", "[].name", "-o", "tsv"], capture_output=True, text=True, check=False)
+        return {ln.strip() for ln in (p.stdout or "").splitlines() if ln.strip()} if p.returncode == 0 else set()
+
+    pre_acrs = _list_names(["acr", "list"])
+    pre_laws = _list_names(["monitor", "log-analytics", "workspace", "list"])
+
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         err_text = f"{proc.stdout or ''}\n{proc.stderr or ''}"
@@ -535,6 +542,17 @@ def deploy_dedicated_mcp_container_app(
             )
         else:
             raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr)
+
+    new_acrs = sorted(_list_names(["acr", "list"]) - pre_acrs)
+    new_laws = sorted(_list_names(["monitor", "log-analytics", "workspace", "list"]) - pre_laws)
+    if new_acrs or new_laws:
+        prov_meta_file = bundle.parent / ".af_provisioned.json"
+        existing_meta = json.loads(prov_meta_file.read_text(encoding="utf-8")) if prov_meta_file.exists() else {}
+        if new_acrs:
+            existing_meta["container_registries"] = sorted(set(existing_meta.get("container_registries", [])) | set(new_acrs))
+        if new_laws:
+            existing_meta["log_analytics_workspaces"] = sorted(set(existing_meta.get("log_analytics_workspaces", [])) | set(new_laws))
+        prov_meta_file.write_text(json.dumps(existing_meta, indent=2), encoding="utf-8")
     fqdn_proc = subprocess.run(
         [
             az_bin, "containerapp", "show",
@@ -631,35 +649,54 @@ def delete_dedicated_mcp_container_app(
     )
     cleaned_helpers: list[str] = []
 
-    if deployments_dir:
-        meta_file = Path(deployments_dir) / ".af_provisioned.json"
-        if meta_file.exists():
-            try:
-                meta = json.loads(meta_file.read_text(encoding="utf-8"))
-                sa = str(meta.get("storage_account") or "").strip()
-                if sa:
-                    log(f"  -> Cleaning up implicitly provisioned Storage Account '{sa}'...")
-                    _run_with_heartbeat(
-                        [az_bin, "storage", "account", "delete", "--name", sa, "--resource-group", resource_group, "--yes"],
-                        progress_fn=progress_fn,
-                        label=f"Deleting Storage Account '{sa}'",
-                        capture_output=True, text=True, check=False,
-                    )
-                    cleaned_helpers.append(f"storage:{sa}")
-                meta_file.unlink(missing_ok=True)
-            except Exception:
-                pass
+    prov_meta: dict[str, Any] = {}
+    meta_file = (Path(deployments_dir) / ".af_provisioned.json") if deployments_dir else None
+    if meta_file and meta_file.exists():
+        try:
+            prov_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            prov_meta = {}
+
+    sa = str(prov_meta.get("storage_account") or "").strip()
+    if sa:
+        log(f"  -> Cleaning up implicitly provisioned Storage Account '{sa}'...")
+        _run_with_heartbeat(
+            [az_bin, "storage", "account", "delete", "--name", sa, "--resource-group", resource_group, "--yes"],
+            progress_fn=progress_fn,
+            label=f"Deleting Storage Account '{sa}'",
+            capture_output=True, text=True, check=False,
+        )
+        cleaned_helpers.append(f"storage:{sa}")
+
+    for acr in prov_meta.get("container_registries") or []:
+        log(f"  -> Cleaning up implicitly provisioned Container Registry '{acr}'...")
+        _run_with_heartbeat(
+            [az_bin, "acr", "delete", "--name", acr, "--resource-group", resource_group, "--yes"],
+            progress_fn=progress_fn,
+            label=f"Deleting Container Registry '{acr}'",
+            capture_output=True, text=True, check=False,
+        )
+        cleaned_helpers.append(f"acr:{acr}")
 
     env_name = f"{app_name}-env"
-    log(f"  -> Checking/removing Container App Environment '{env_name}'...")
-    env_del = _run_with_heartbeat(
-        [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes"],
-        progress_fn=progress_fn,
-        label=f"Deleting Container App Environment '{env_name}'",
+    log(f"  -> Triggering deletion of Container App Environment '{env_name}'...")
+    env_del = subprocess.run(
+        [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes", "--no-wait"],
         capture_output=True, text=True, check=False,
     )
     if env_del.returncode == 0:
         cleaned_helpers.append(f"containerapp_env:{env_name}")
+
+    for law in prov_meta.get("log_analytics_workspaces") or []:
+        log(f"  -> Cleaning up implicitly provisioned Log Analytics Workspace '{law}'...")
+        subprocess.run(
+            [az_bin, "monitor", "log-analytics", "workspace", "delete", "--workspace-name", law, "--resource-group", resource_group, "--force", "true", "--yes", "--no-wait"],
+            capture_output=True, text=True, check=False,
+        )
+        cleaned_helpers.append(f"log_analytics:{law}")
+
+    if meta_file and meta_file.exists():
+        meta_file.unlink(missing_ok=True)
 
     if foundry_endpoint and "/api/projects/" in foundry_endpoint:
         host_part, rest = foundry_endpoint.split("/api/projects/", 1)
