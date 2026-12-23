@@ -32,3 +32,7 @@ examples/data/
 Thumbs.db
 
 sampleagents/tmp/
+*.mp4
+dist/
+build/
+*.egg-info/
