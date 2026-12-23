@@ -568,3 +568,55 @@ def test_cleanup_microsoft_foundry_agent_names_list(tmp_path, monkeypatch):
     report = cp.cleanup_project_resources(proj, confirm_fn=lambda _q: True, dry_run=False)
     assert called["agent_names"] == ["primary-analyst"]
     assert report["remote_agent"]["deleted"] is True
+
+
+def test_azure_mcp_cleanup_strict_order_no_random_and_reports_failures(tmp_path, monkeypatch):
+    from agentfrontier.agents import mcp_deploy as md
+
+    dep_dir = tmp_path / "deployments"
+    dep_dir.mkdir()
+    (dep_dir / ".af_provisioned.json").write_text(json.dumps({
+        "storage_account": "afmcp1234",
+        "container_registries": ["ca123acr"],
+        "log_analytics_workspaces": ["ws-123"],
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(md, "_find_az", lambda: "az")
+    monkeypatch.setattr(md.time, "sleep", lambda _s: None)
+    order = []
+
+    def fake_run(cmd, **kwargs):
+        if cmd[1:3] == ["account", "show"]:
+            return type("R", (), {"returncode": 0, "stdout": "sub-1\n", "stderr": ""})()
+        if cmd[1:3] == ["rest", "--method"]:
+            order.append("foundry_conn")
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if cmd[1:3] == ["containerapp", "delete"]:
+            order.append("containerapp")
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if cmd[1:4] == ["containerapp", "env", "show"]:
+            return type("R", (), {"returncode": 0, "stdout": "{}", "stderr": ""})()
+        if cmd[1:4] == ["containerapp", "env", "delete"]:
+            order.append("containerapp_env")
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if cmd[1:4] == ["storage", "account", "delete"]:
+            order.append("storage")
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if cmd[1:3] == ["acr", "delete"]:
+            order.append("acr")
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": "LockError"})()
+        if cmd[1:5] == ["monitor", "log-analytics", "workspace", "delete"]:
+            order.append("log_analytics")
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(md.subprocess, "run", fake_run)
+    res = md.delete_dedicated_mcp_container_app(
+        agent_name="myagent",
+        resource_group="devfrontierai",
+        deployments_dir=dep_dir,
+        foundry_endpoint="https://devfrontierai-eastus2.services.ai.azure.com/api/projects/p1",
+    )
+    assert order[:5] == ["foundry_conn", "containerapp", "containerapp_env", "storage", "acr"]
+    assert order[-1] == "log_analytics"
+    assert res["failed_cleanups"] == [{"type": "container_registry", "name": "ca123acr", "error": "LockError"}]

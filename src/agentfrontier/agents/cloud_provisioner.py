@@ -903,6 +903,13 @@ def cleanup_project_resources(
         if updated:
             state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
+    failed_items = list((report.get("mcp") or {}).get("failed_cleanups") or [])
+    if failed_items:
+        report["manual_cleanup_required"] = failed_items
+        log("\n  [WARNING] Some cloud resources failed to delete after retry and require manual cleanup:")
+        for item in failed_items:
+            log(f"    - {item.get('type')}: {item.get('name')} ({item.get('error', 'delete failed')})")
+
     return report
 
 

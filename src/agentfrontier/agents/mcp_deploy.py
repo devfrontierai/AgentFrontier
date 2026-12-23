@@ -624,7 +624,7 @@ def delete_dedicated_mcp_container_app(
     foundry_endpoint: str | None = None,
     progress_fn: Any = None,
 ) -> dict[str, Any]:
-    """Delete the dedicated 1-to-1 ``<agent>-mcp`` Azure Container App and any implicitly provisioned helpers."""
+    """Delete the dedicated 1-to-1 ``<agent>-mcp`` Azure Container App and tracked helpers in dependency order."""
     def log(msg: str) -> None:
         if progress_fn is not None:
             progress_fn(msg)
@@ -634,90 +634,32 @@ def delete_dedicated_mcp_container_app(
         raise RuntimeError("Azure CLI (az) is required to delete Azure Container Apps.")
 
     app_name = container_app_name or _sanitize_app_name(agent_name)
-    proc = _run_with_heartbeat(
-        [
-            az_bin, "containerapp", "delete",
-            "--name", app_name,
-            "--resource-group", resource_group,
-            "--yes",
-        ],
-        progress_fn=progress_fn,
-        label=f"Deleting Azure Container App '{app_name}'",
-        capture_output=True,
-        text=True,
-        check=False,
-    )
     cleaned_helpers: list[str] = []
+    failed_cleanups: list[dict[str, str]] = []
 
-    prov_meta: dict[str, Any] = {}
-    meta_file = (Path(deployments_dir) / ".af_provisioned.json") if deployments_dir else None
-    if meta_file and meta_file.exists():
-        try:
-            prov_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-        except Exception:
-            prov_meta = {}
+    def _del_with_retry(cmd: list[str], *, kind: str, name: str, label: str, attempts: int = 2) -> bool:
+        last_err = ""
+        for idx in range(attempts):
+            p = _run_with_heartbeat(
+                cmd,
+                progress_fn=progress_fn,
+                label=label,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if p.returncode == 0:
+                return True
+            last_err = (p.stderr or p.stdout or "").strip()
+            if "ResourceNotFound" in last_err or "NotFound" in last_err or "could not be found" in last_err.lower():
+                return True
+            if idx + 1 < attempts:
+                log(f"  -> Retrying {kind} '{name}' deletion in 10s...")
+                time.sleep(10)
+        failed_cleanups.append({"type": kind, "name": name, "error": last_err[:240]})
+        return False
 
-    sa_list = [str(prov_meta.get("storage_account") or "").strip()] if prov_meta.get("storage_account") else []
-    acr_list = list(prov_meta.get("container_registries") or [])
-    law_list = list(prov_meta.get("log_analytics_workspaces") or [])
-
-    # Fallback discovery for older deployments without .af_provisioned.json when no other Container Apps remain
-    rem_apps_proc = subprocess.run(
-        [az_bin, "containerapp", "list", "-g", resource_group, "--query", "[].name", "-o", "tsv"],
-        capture_output=True, text=True, check=False,
-    )
-    remaining_apps = [ln.strip() for ln in (rem_apps_proc.stdout or "").splitlines() if ln.strip()]
-    if not remaining_apps:
-        if not sa_list:
-            sa_p = subprocess.run([az_bin, "storage", "account", "list", "-g", resource_group, "--query", "[?starts_with(name, 'afmcp')].name", "-o", "tsv"], capture_output=True, text=True, check=False)
-            sa_list = [ln.strip() for ln in (sa_p.stdout or "").splitlines() if ln.strip()]
-        if not acr_list:
-            acr_p = subprocess.run([az_bin, "acr", "list", "-g", resource_group, "--query", "[?starts_with(name, 'ca') && ends_with(name, 'acr')].name", "-o", "tsv"], capture_output=True, text=True, check=False)
-            acr_list = [ln.strip() for ln in (acr_p.stdout or "").splitlines() if ln.strip()]
-        if not law_list:
-            law_p = subprocess.run([az_bin, "monitor", "log-analytics", "workspace", "list", "-g", resource_group, "--query", "[?starts_with(name, 'workspace-')].name", "-o", "tsv"], capture_output=True, text=True, check=False)
-            law_list = [ln.strip() for ln in (law_p.stdout or "").splitlines() if ln.strip()]
-
-    for sa in sa_list:
-        log(f"  -> Cleaning up implicitly provisioned Storage Account '{sa}'...")
-        _run_with_heartbeat(
-            [az_bin, "storage", "account", "delete", "--name", sa, "--resource-group", resource_group, "--yes"],
-            progress_fn=progress_fn,
-            label=f"Deleting Storage Account '{sa}'",
-            capture_output=True, text=True, check=False,
-        )
-        cleaned_helpers.append(f"storage:{sa}")
-
-    for acr in acr_list:
-        log(f"  -> Cleaning up implicitly provisioned Container Registry '{acr}'...")
-        _run_with_heartbeat(
-            [az_bin, "acr", "delete", "--name", acr, "--resource-group", resource_group, "--yes"],
-            progress_fn=progress_fn,
-            label=f"Deleting Container Registry '{acr}'",
-            capture_output=True, text=True, check=False,
-        )
-        cleaned_helpers.append(f"acr:{acr}")
-
-    env_name = f"{app_name}-env"
-    log(f"  -> Triggering deletion of Container App Environment '{env_name}'...")
-    env_del = subprocess.run(
-        [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes", "--no-wait"],
-        capture_output=True, text=True, check=False,
-    )
-    if env_del.returncode == 0:
-        cleaned_helpers.append(f"containerapp_env:{env_name}")
-
-    for law in law_list:
-        log(f"  -> Cleaning up implicitly provisioned Log Analytics Workspace '{law}'...")
-        subprocess.run(
-            [az_bin, "monitor", "log-analytics", "workspace", "delete", "--workspace-name", law, "--resource-group", resource_group, "--force", "true", "--yes", "--no-wait"],
-            capture_output=True, text=True, check=False,
-        )
-        cleaned_helpers.append(f"log_analytics:{law}")
-
-    if meta_file and meta_file.exists():
-        meta_file.unlink(missing_ok=True)
-
+    # 1. Foundry Project Connection (<app_name>-conn) first
     if foundry_endpoint and "/api/projects/" in foundry_endpoint:
         host_part, rest = foundry_endpoint.split("/api/projects/", 1)
         account_name = host_part.replace("https://", "").replace("http://", "").split(".")[0]
@@ -732,15 +674,88 @@ def delete_dedicated_mcp_container_app(
                 f"/providers/Microsoft.CognitiveServices/accounts/{account_name}"
                 f"/projects/{project_name}/connections/{conn_name}?api-version=2025-04-01-preview"
             )
-            subprocess.run([az_bin, "rest", "--method", "delete", "--uri", arm_uri], capture_output=True, text=True, check=False)
-            cleaned_helpers.append(f"foundry_conn:{conn_name}")
+            if _del_with_retry([az_bin, "rest", "--method", "delete", "--uri", arm_uri], kind="foundry_connection", name=conn_name, label=f"Removing Foundry Connection '{conn_name}'", attempts=2):
+                cleaned_helpers.append(f"foundry_conn:{conn_name}")
+
+    # 2. Container App (<app_name>) before its Environment / Storage / ACR
+    app_deleted = _del_with_retry(
+        [az_bin, "containerapp", "delete", "--name", app_name, "--resource-group", resource_group, "--yes"],
+        kind="containerapp",
+        name=app_name,
+        label=f"Deleting Azure Container App '{app_name}'",
+        attempts=2,
+    )
+
+    # 3. Load ONLY explicitly tracked resources from deployments/.af_provisioned.json (never guess random resources)
+    prov_meta: dict[str, Any] = {}
+    meta_file = (Path(deployments_dir) / ".af_provisioned.json") if deployments_dir else None
+    if meta_file and meta_file.exists():
+        try:
+            prov_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            prov_meta = {}
+
+    sa_list = [str(prov_meta.get("storage_account") or "").strip()] if prov_meta.get("storage_account") else []
+    acr_list = list(prov_meta.get("container_registries") or [])
+    law_list = list(prov_meta.get("log_analytics_workspaces") or [])
+
+    # 4. Container App Environment (<app_name>-env) before Log Analytics Workspace
+    env_name = f"{app_name}-env"
+    env_show = subprocess.run([az_bin, "containerapp", "env", "show", "--name", env_name, "--resource-group", resource_group], capture_output=True, text=True, check=False)
+    if env_show.returncode == 0:
+        log(f"  -> Deleting Container App Environment '{env_name}'...")
+        if _del_with_retry(
+            [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes"],
+            kind="containerapp_env",
+            name=env_name,
+            label=f"Deleting Container App Environment '{env_name}'",
+            attempts=2,
+        ):
+            cleaned_helpers.append(f"containerapp_env:{env_name}")
+
+    # 5. Tracked Storage Account, Container Registry, and Log Analytics Workspace
+    for sa in sa_list:
+        log(f"  -> Deleting tracked Storage Account '{sa}'...")
+        if _del_with_retry(
+            [az_bin, "storage", "account", "delete", "--name", sa, "--resource-group", resource_group, "--yes"],
+            kind="storage_account",
+            name=sa,
+            label=f"Deleting Storage Account '{sa}'",
+            attempts=2,
+        ):
+            cleaned_helpers.append(f"storage:{sa}")
+
+    for acr in acr_list:
+        log(f"  -> Deleting tracked Container Registry '{acr}'...")
+        if _del_with_retry(
+            [az_bin, "acr", "delete", "--name", acr, "--resource-group", resource_group, "--yes"],
+            kind="container_registry",
+            name=acr,
+            label=f"Deleting Container Registry '{acr}'",
+            attempts=2,
+        ):
+            cleaned_helpers.append(f"acr:{acr}")
+
+    for law in law_list:
+        log(f"  -> Deleting tracked Log Analytics Workspace '{law}'...")
+        if _del_with_retry(
+            [az_bin, "monitor", "log-analytics", "workspace", "delete", "--workspace-name", law, "--resource-group", resource_group, "--force", "true", "--yes"],
+            kind="log_analytics_workspace",
+            name=law,
+            label=f"Deleting Log Analytics Workspace '{law}'",
+            attempts=2,
+        ):
+            cleaned_helpers.append(f"log_analytics:{law}")
+
+    if meta_file and meta_file.exists() and not failed_cleanups:
+        meta_file.unlink(missing_ok=True)
 
     return {
         "container_app_name": app_name,
         "resource_group": resource_group,
-        "deleted": proc.returncode == 0,
+        "deleted": app_deleted,
         "cleaned_helpers": cleaned_helpers,
-        "stderr": (proc.stderr or "").strip() if proc.returncode != 0 else "",
+        "failed_cleanups": failed_cleanups,
     }
 
 
