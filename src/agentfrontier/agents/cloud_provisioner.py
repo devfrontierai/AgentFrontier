@@ -895,6 +895,9 @@ def cleanup_project_resources(
             updated = True
         if (report.get("database") or {}).get("deleted"):
             state["completed_step"] = 0
+            state["recreate_from_saved"] = True
+            if state.get("cloud_server_name") and not state.get("saved_cloud_server_name"):
+                state["saved_cloud_server_name"] = state["cloud_server_name"]
             state["registered_sources"] = []
             state["seeded_dbs"] = []
             state["cloud_server_name"] = ""

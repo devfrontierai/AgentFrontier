@@ -430,7 +430,93 @@ def run_agent_wizard(
     completed_step = int(state.get("completed_step", 0))
 
     # --- STEP 1: Enterprise Data Source Setup ---
-    if completed_step < 1:
+    recreate_saved = bool(state.get("recreate_from_saved")) and (agent_path / "agent.spec.json").exists()
+    if completed_step < 1 and recreate_saved:
+            emit("\n=== STEP 1: Enterprise Data Source Setup (re-creating from saved project config) ===")
+            selected_domains = list(state.get("selected_domains") or [])
+            if not selected_domains and (agent_path / "config.json").exists():
+                try:
+                    _cfg_tmp = json.loads((agent_path / "config.json").read_text(encoding="utf-8"))
+                    for _ds in _cfg_tmp.get("data_sources") or []:
+                        _dbn = str((_ds.get("properties") or {}).get("database") or "")
+                        for _dom, _meta in SAMPLE_DOMAINS.items():
+                            if _meta["default_db"] == _dbn:
+                                selected_domains.append(_dom)
+                except Exception:
+                    pass
+            if not selected_domains:
+                selected_domains = ["banking-loan"]
+            emit(f"  -> Re-using saved sample domain(s): {', '.join(selected_domains)}")
+            seeded_dbs = []
+            registered_sources = []
+            keyvault_url = ""
+            pg_password_secret = ""
+            provisioned_by_af = False
+            cloud_server_name = ""
+            pg_user = "pgadmin"
+            if env_mode == "cloud":
+                srv_name = str(state.get("saved_cloud_server_name") or f"af-pg-{selected_domains[0][:10]}")
+                emit(f"  -> Re-provisioning PostgreSQL '{srv_name}' & secret store on {cloud.upper()}...")
+                prov = af.provision_cloud_database(
+                    cloud,
+                    server_name=srv_name,
+                    database_name=SAMPLE_DOMAINS[selected_domains[0]]["default_db"],
+                    admin_user=pg_user,
+                    admin_password=None,
+                    region=region,
+                    resource_group=azure_rg or None,
+                    project_id=gcp_project or None,
+                    dry_run=dry_run,
+                    progress_fn=emit,
+                    confirm_fn=lambda q: _ask(q, "y", input_fn=input_fn).lower().startswith("y"),
+                    sku_prompt_fn=lambda r: _ask(
+                        f"Enter an Azure PostgreSQL SKU available in '{r}' (e.g. Standard_B2s, Standard_D2ds_v4) or blank to cancel",
+                        "",
+                        input_fn=input_fn,
+                    ),
+                )
+                provisioned_by_af = True
+                cloud_server_name = prov["server_name"]
+                state["db_sku"] = prov.get("sku", "")
+                pg_host = prov["host"]
+                pg_port = prov["port"]
+                pg_raw_password = prov["password"]
+                keyvault_url = prov["keyvault_url"]
+                pg_password_secret = prov["password_secret"]
+                pg_sslmode = prov["sslmode"]
+            else:
+                pg_host, pg_port, pg_user, pg_raw_password, pg_sslmode = "localhost", 5432, "postgres", "", "prefer"
+            for dom in selected_domains:
+                db_name = SAMPLE_DOMAINS[dom]["default_db"]
+                emit(f"  Seeding PostgreSQL sample DB '{dom}'...")
+                if dry_run:
+                    s_res = {
+                        "domain": dom,
+                        "connection_config": {
+                            "id": f"{dom.replace('-', '_')}_pg",
+                            "type": "postgresql",
+                            "properties": {"host": pg_host, "port": pg_port, "database": db_name, "user": pg_user, "sslmode": pg_sslmode},
+                        },
+                    }
+                else:
+                    s_res = create_postgres_sample_db(
+                        dom, host=pg_host, port=pg_port, user=pg_user,
+                        password=pg_raw_password, keyvault_url=keyvault_url or None,
+                        password_secret=pg_password_secret or None, sslmode=pg_sslmode,
+                    )
+                seeded_dbs.append(s_res)
+                registered_sources.append(s_res["connection_config"])
+            state.update({
+                "selected_domains": selected_domains,
+                "seeded_dbs": seeded_dbs,
+                "registered_sources": registered_sources,
+                "keyvault_url": keyvault_url,
+                "provisioned_by_agentfrontier": provisioned_by_af,
+                "cloud_server_name": cloud_server_name,
+                "completed_step": 1,
+            })
+            _save_state(agent_path, state)
+    elif completed_step < 1:
         emit("\n=== STEP 1: Enterprise Data Source Setup ===")
         ds_choice = _ask("Do you have your own datasource or want a sample datasource? (own|sample)", "sample", input_fn=input_fn).lower()
 
@@ -583,7 +669,50 @@ def run_agent_wizard(
     keyvault_url = state.get("keyvault_url", "")
 
     # --- STEP 2: AI Model, Agent Specification & Governance (follows env_mode strictly) ---
-    if int(state.get("completed_step", 0)) < 2:
+    if int(state.get("completed_step", 0)) < 2 and recreate_saved:
+        emit("\n=== STEP 2: AI Model, Agent Specification & Governance (re-using saved project config) ===")
+        saved_spec = json.loads((agent_path / "agent.spec.json").read_text(encoding="utf-8"))
+        llm_cfg = saved_spec.get("llm") or {}
+        llm_model = str(llm_cfg.get("model") or CLOUD_DEFAULTS.get(cloud, {}).get("llm_model") or "gpt-4.1-mini")
+        task_spec = str(saved_spec.get("description") or f"Analyze {', '.join(selected_domains)} data.")
+        agent_type = str(saved_spec.get("agent_type") or "conversational")
+        auth_mode = str((saved_spec.get("agent_auth") or {}).get("provider") or "entra")
+        cfg_file = agent_path / "config.json"
+        if cfg_file.exists():
+            try:
+                cfg_obj = json.loads(cfg_file.read_text(encoding="utf-8"))
+                cfg_obj["data_sources"] = []
+                cfg_file.write_text(json.dumps(cfg_obj, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+        for src in registered_sources:
+            add_datasource_from_config(
+                agent_dir,
+                source_type=src["type"],
+                source_id=src["id"],
+                properties=src["properties"],
+                keyvault_url=src.get("keyvault_url") or keyvault_url or None,
+                password_secret=src.get("password_secret") or None,
+            )
+        emit(
+            render_architecture_diagram(
+                agent_name=agent_name,
+                agent_type=agent_type,
+                auth_mode=auth_mode,
+                platform=platform,
+                orchestration=saved_spec.get("orchestration") or {"mode": str(saved_spec.get("mode") or "single"), "agents": ["primary_analyst"]},
+                governance_info=saved_spec.get("governance") or {"rules_count": 1},
+                datasources=registered_sources,
+                keyvault_url=keyvault_url,
+            )
+        )
+        state.update({
+            "model": llm_model,
+            "recreate_from_saved": False,
+            "completed_step": 2,
+        })
+        _save_state(agent_path, state)
+    elif int(state.get("completed_step", 0)) < 2:
         emit("\n=== STEP 2: AI Model, Agent Specification & Governance ===")
         if env_mode == "cloud":
             c_def = CLOUD_DEFAULTS[cloud]
