@@ -650,3 +650,40 @@ def test_wizard_recreate_after_cleanup_skips_reasking(tmp_path):
     saved = json.loads((proj / STATE_FILENAME).read_text(encoding="utf-8"))
     assert saved["completed_step"] == 2
     assert saved["recreate_from_saved"] is False
+
+
+def test_wizard_ctrl_c_asks_to_exit_and_saves_state(tmp_path):
+    import io
+    from agentfrontier.agents.wizard import STATE_FILENAME, run_agent_wizard
+
+    proj_dir = tmp_path / "ctrlc-agent"
+    # First Ctrl+C at Step 1 -> user answers 'n' (continues), second Ctrl+C at Step 2 -> user answers 'y' (graceful exit + state saved)
+    events = iter([
+        "ctrlc-agent",         # agent name
+        str(proj_dir),         # dir
+        "local",               # env mode
+        KeyboardInterrupt(),   # Ctrl+C at datasource prompt
+        "n",                   # do NOT exit
+        "own",                 # datasource choice
+        "sqlite",              # db type
+        "local_db",            # logical id
+        str(tmp_path / "c.db"),
+        "mock",                # llm provider
+        KeyboardInterrupt(),   # Ctrl+C at model name prompt
+        "y",                   # YES, exit gracefully
+    ])
+
+    def fake_input(_p):
+        ev = next(events)
+        if isinstance(ev, BaseException):
+            raise ev
+        return ev
+
+    buf = io.StringIO()
+    res = run_agent_wizard(input_fn=fake_input, output_stream=buf, projects_root=tmp_path, dry_run=True)
+    assert res["interrupted"] is True
+    assert res["completed_step"] == 1
+    assert (proj_dir / STATE_FILENAME).exists()
+    saved = json.loads((proj_dir / STATE_FILENAME).read_text(encoding="utf-8"))
+    assert saved["completed_step"] == 1
+    assert "Exiting gracefully" in buf.getvalue()

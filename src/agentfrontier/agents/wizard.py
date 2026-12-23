@@ -27,6 +27,18 @@ from .templates import (
 STATE_FILENAME = ".wizard_state.json"
 
 
+class _WizardGracefulExit(Exception):
+    """Raised when the user confirms exiting the wizard via Ctrl+C."""
+
+
+def _confirm_ctrl_c_exit(reader: Callable[[str], str]) -> bool:
+    try:
+        ans = reader("\nCtrl+C detected. Are you sure you want to exit? (y/n) [example: y]: ").strip().lower()
+    except (KeyboardInterrupt, EOFError):
+        return True
+    return not ans or ans.startswith("y")
+
+
 def _ask(
     prompt: str,
     default: str = "",
@@ -35,8 +47,13 @@ def _ask(
 ) -> str:
     reader = input_fn or (lambda p: input(p))
     suffix = f" [example: {default}]" if default else ""
-    val = reader(f"{prompt}{suffix}: ").strip()
-    return val or default
+    while True:
+        try:
+            val = reader(f"{prompt}{suffix}: ").strip()
+            return val or default
+        except KeyboardInterrupt:
+            if _confirm_ctrl_c_exit(reader):
+                raise _WizardGracefulExit()
 
 
 def _ask_secret(
@@ -48,8 +65,13 @@ def _ask_secret(
     if input_fn is not None:
         return _ask(prompt, default, input_fn=input_fn)
     suffix = " [press Enter to use default]" if default else ""
-    val = getpass.getpass(f"{prompt}{suffix}: ").strip()
-    return val or default
+    while True:
+        try:
+            val = getpass.getpass(f"{prompt}{suffix}: ").strip()
+            return val or default
+        except KeyboardInterrupt:
+            if _confirm_ctrl_c_exit(lambda p: input(p)):
+                raise _WizardGracefulExit()
 
 
 def _save_state(agent_dir: Path, state: dict[str, Any]) -> None:
@@ -300,187 +322,178 @@ def run_agent_wizard(
     emit("======================================================================")
 
     # --- PRE-STEP: Resume/Delete Existing Project or Create New (Project Name & Location first!) ---
-    existing = _discover_existing_projects(base_dir)
     state: dict[str, Any] = {}
-    preselected_name = ""
-    if existing:
-        emit(format_existing_projects_table(existing))
-        choice_raw = _ask(
-            "Work on an existing project or create a new one? (existing|new, or enter # / name)",
-            "new",
-            input_fn=input_fn,
-        )
-        chosen: dict[str, Any] | None = None
-        low = choice_raw.strip().lower()
-        if low == "existing":
-            pick = _ask("Select project # or name", "1", input_fn=input_fn).strip()
-            if pick.isdigit() and 1 <= int(pick) <= len(existing):
-                chosen = existing[int(pick) - 1]
-            else:
-                chosen = next((p for p in existing if p["name"].lower() == pick.lower()), None)
-        elif choice_raw.isdigit() and 1 <= int(choice_raw) <= len(existing):
-            chosen = existing[int(choice_raw) - 1]
-        elif low != "new":
-            chosen = next((p for p in existing if p["name"].lower() == low), None)
-            if chosen is None:
-                preselected_name = choice_raw.strip()
+    agent_path: Path | None = None
 
-        if chosen is not None:
-            action = _ask(f"Action for '{chosen['name']}' (resume|delete)", "resume", input_fn=input_fn).lower()
-            if action.startswith("d"):
-                if chosen.get("env_mode") == "cloud":
-                    do_cloud_clean = _ask("Cleanup deployed cloud resources before deleting? (y/n)", "y", input_fn=input_fn).lower().startswith("y")
-                    if do_cloud_clean:
-                        af.cleanup_project(
-                            chosen["dir"],
-                            confirm_fn=lambda q: _ask(f"{q} (y/n)", "y", input_fn=input_fn).lower().startswith("y"),
-                            progress_fn=emit,
-                            dry_run=dry_run,
-                        )
-                del_local = _ask(
-                    f"Delete local project folder '{chosen['dir']}'? (Choose 'n' to keep for redeployment) (y/n)",
-                    "n",
-                    input_fn=input_fn,
-                ).lower().startswith("y")
-                if del_local:
-                    shutil.rmtree(chosen["dir"], ignore_errors=True)
-                    emit(f"  -> Deleted local project '{chosen['name']}' ({chosen['dir']}).")
-                else:
-                    st_keep = dict(chosen["state"])
-                    st_keep["completed_step"] = min(2, int(st_keep.get("completed_step", 2)))
-                    _save_state(Path(chosen["dir"]), st_keep)
-                    emit(f"  -> Kept local project '{chosen['name']}' for redeployment.")
-                    return {
-                        "env_mode": st_keep.get("env_mode", "cloud"),
-                        "cloud": st_keep.get("cloud", "azure"),
-                        "agent_dir": str(Path(chosen["dir"]).resolve()),
-                        "agent_name": chosen["name"],
-                        "deleted_local": False,
-                        "cloud_cleaned": True,
-                    }
-            else:
-                state = dict(chosen["state"])
-                emit(f"  -> Resuming '{chosen['name']}' from Step {min(3, chosen['completed_step'] + 1)}...")
-
-    if not state:
-        agent_name = preselected_name or _ask("Agent project name", "my-enterprise-agent", input_fn=input_fn)
-        agent_dir = _ask("Project directory to create/save agent files", str(base_dir / agent_name), input_fn=input_fn)
-        emit("\n=== Environment & Target Platform (strictly one mode for entire flow) ===")
-        env_mode = _ask("Where will you run & deploy? (local|cloud)", "cloud", input_fn=input_fn).lower()
-        if env_mode not in ("local", "cloud"):
-            env_mode = "cloud"
-
-        cloud = "azure"
-        platform = "langgraph"
-        azure_rg = ""
-        gcp_project = ""
-        region = ""
-        deploy_endpoint = ""
-
-        if env_mode == "local":
-            emit(
-                "Local mode selected:\n"
-                "  - All database, AI model, MCP, and web app steps will run strictly locally."
-            )
-        else:
-            cloud_raw = _ask("Which cloud? (azure|aws|gcp)", "azure", input_fn=input_fn)
-            cloud = normalize_cloud(cloud_raw)
-            c_def = CLOUD_DEFAULTS[cloud]
-            platform = c_def["platform"]
-            region = _ask(f"{cloud.upper()} Region / Location", c_def["region"], input_fn=input_fn)
-            if cloud == "azure":
-                azure_rg = _ask("Azure Resource Group", "devfrontierai", input_fn=input_fn)
-                deploy_endpoint = _ask("Microsoft Foundry Project Endpoint", c_def["endpoint_example"], input_fn=input_fn)
-            elif cloud == "aws":
-                deploy_endpoint = _ask("AWS Bedrock Agent Endpoint", f"https://bedrock-agent.{region}.amazonaws.com", input_fn=input_fn)
-            else:
-                gcp_project = _ask("Google Cloud Project ID", "my-gcp-project", input_fn=input_fn)
-                deploy_endpoint = _ask("Google Cloud Vertex AI Endpoint", f"https://{region}-aiplatform.googleapis.com", input_fn=input_fn)
-
-        state = {
-            "agent_name": agent_name,
-            "agent_dir": agent_dir,
-            "env_mode": env_mode,
-            "cloud": cloud,
-            "platform": platform,
-            "azure_rg": azure_rg,
-            "gcp_project": gcp_project,
-            "region": region,
-            "deploy_endpoint": deploy_endpoint,
-            "completed_step": 0,
-            "selected_domains": [],
-            "seeded_dbs": [],
-            "registered_sources": [],
-            "keyvault_url": "",
-            "provisioned_by_agentfrontier": False,
-            "cloud_server_name": "",
-        }
-        _save_state(Path(agent_dir), state)
-
-    agent_name = state["agent_name"]
-    agent_dir = state["agent_dir"]
-    agent_path = Path(agent_dir)
-    env_mode = state["env_mode"]
-    cloud = state.get("cloud", "azure")
-    platform = state.get("platform", "microsoft_foundry")
-    azure_rg = state.get("azure_rg", "")
-    gcp_project = state.get("gcp_project", "")
-    region = state.get("region", "")
-    deploy_endpoint = state.get("deploy_endpoint", "")
-    completed_step = int(state.get("completed_step", 0))
-
-    # Verify live cloud datasource existence on resume if Step 1 was previously marked done
-    if completed_step >= 1 and not dry_run and env_mode == "cloud" and state.get("cloud_server_name"):
-        srv_chk = str(state["cloud_server_name"])
-        db_exists = True
-        if cloud == "azure" and azure_rg:
-            az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
-            if az_cli:
-                p_chk = subprocess.run([az_cli, "postgres", "flexible-server", "show", "-g", azure_rg, "-n", srv_chk], capture_output=True, text=True, check=False)
-                db_exists = p_chk.returncode == 0
-        elif cloud == "gcp" and gcp_project:
-            gc_cli = shutil.which("gcloud") or shutil.which("gcloud.CMD")
-            if gc_cli:
-                p_chk = subprocess.run([gc_cli, "sql", "instances", "describe", srv_chk, f"--project={gcp_project}"], capture_output=True, text=True, check=False)
-                db_exists = p_chk.returncode == 0
-        if not db_exists:
-            emit(f"  -> Detected that Cloud PostgreSQL '{srv_chk}' was deleted; resetting to Step 1.")
-            state["saved_cloud_server_name"] = srv_chk
-            completed_step = 0
-            state["completed_step"] = 0
-            state["recreate_from_saved"] = True
+    def _handle_graceful_exit() -> dict[str, Any]:
+        if agent_path is not None and state:
             _save_state(agent_path, state)
-
-    # --- STEP 1: Enterprise Data Source Setup ---
-    recreate_saved = bool(state.get("recreate_from_saved")) and (agent_path / "agent.spec.json").exists()
-    did_step1_recreate = False
-    if completed_step < 1 and recreate_saved:
-        emit("\n=== STEP 1: Enterprise Data Source Setup (saved project config) ===")
-        selected_domains = list(state.get("selected_domains") or [])
-        if not selected_domains and (agent_path / "config.json").exists():
-            try:
-                _cfg_tmp = json.loads((agent_path / "config.json").read_text(encoding="utf-8"))
-                for _ds in _cfg_tmp.get("data_sources") or []:
-                    _dbn = str((_ds.get("properties") or {}).get("database") or "")
-                    for _dom, _meta in SAMPLE_DOMAINS.items():
-                        if _meta["default_db"] == _dbn:
-                            selected_domains.append(_dom)
-            except Exception:
-                pass
-        if not selected_domains:
-            selected_domains = ["banking-loan"]
-        srv_name = str(state.get("saved_cloud_server_name") or f"af-pg-{selected_domains[0][:10]}")
-        emit(f"  Saved Step 1 Info: Domain(s)={', '.join(selected_domains)} | Env={env_mode} | Cloud={cloud.upper()} | Server={srv_name}")
-        if _ask(f"Continue Step 1 with this saved config? (y/n)", "y", input_fn=input_fn).lower().startswith("y"):
-            did_step1_recreate = True
+            emit(f"\n  -> State saved to {agent_path / STATE_FILENAME}. Exiting gracefully (you can Resume anytime).")
         else:
-            recreate_saved = False
-    elif completed_step >= 1:
-        emit("\n=== STEP 1: Enterprise Data Source Setup ===")
-        emit("  -> Step 1 already completed (datasource ready); moving to Step 2.")
+            emit("\n  -> Exiting wizard gracefully.")
+        return {
+            "interrupted": True,
+            "agent_dir": str(agent_path.resolve()) if agent_path is not None else "",
+            "agent_name": state.get("agent_name", ""),
+            "completed_step": int(state.get("completed_step", 0)) if state else 0,
+        }
 
-    if completed_step < 1 and did_step1_recreate:
-            emit("\n=== STEP 1: Enterprise Data Source Setup (re-creating from saved project config) ===")
+    try:
+        existing = _discover_existing_projects(base_dir)
+        preselected_name = ""
+        if existing:
+            emit(format_existing_projects_table(existing))
+            choice_raw = _ask(
+                "Work on an existing project or create a new one? (existing|new, or enter # / name)",
+                "new",
+                input_fn=input_fn,
+            )
+            chosen: dict[str, Any] | None = None
+            low = choice_raw.strip().lower()
+            if low == "existing":
+                pick = _ask("Select project # or name", "1", input_fn=input_fn).strip()
+                if pick.isdigit() and 1 <= int(pick) <= len(existing):
+                    chosen = existing[int(pick) - 1]
+                else:
+                    chosen = next((p for p in existing if p["name"].lower() == pick.lower()), None)
+            elif choice_raw.isdigit() and 1 <= int(choice_raw) <= len(existing):
+                chosen = existing[int(choice_raw) - 1]
+            elif low != "new":
+                chosen = next((p for p in existing if p["name"].lower() == low), None)
+                if chosen is None:
+                    preselected_name = choice_raw.strip()
+
+            if chosen is not None:
+                action = _ask(f"Action for '{chosen['name']}' (resume|delete)", "resume", input_fn=input_fn).lower()
+                if action.startswith("d"):
+                    if chosen.get("env_mode") == "cloud":
+                        do_cloud_clean = _ask("Cleanup deployed cloud resources before deleting? (y/n)", "y", input_fn=input_fn).lower().startswith("y")
+                        if do_cloud_clean:
+                            af.cleanup_project(
+                                chosen["dir"],
+                                confirm_fn=lambda q: _ask(f"{q} (y/n)", "y", input_fn=input_fn).lower().startswith("y"),
+                                progress_fn=emit,
+                                dry_run=dry_run,
+                            )
+                    del_local = _ask(
+                        f"Delete local project folder '{chosen['dir']}'? (Choose 'n' to keep for redeployment) (y/n)",
+                        "n",
+                        input_fn=input_fn,
+                    ).lower().startswith("y")
+                    if del_local:
+                        shutil.rmtree(chosen["dir"], ignore_errors=True)
+                        emit(f"  -> Deleted local project '{chosen['name']}' ({chosen['dir']}).")
+                    else:
+                        st_keep = dict(chosen["state"])
+                        st_keep["completed_step"] = min(2, int(st_keep.get("completed_step", 2)))
+                        _save_state(Path(chosen["dir"]), st_keep)
+                        emit(f"  -> Kept local project '{chosen['name']}' for redeployment.")
+                        return {
+                            "env_mode": st_keep.get("env_mode", "cloud"),
+                            "cloud": st_keep.get("cloud", "azure"),
+                            "agent_dir": str(Path(chosen["dir"]).resolve()),
+                            "agent_name": chosen["name"],
+                            "deleted_local": False,
+                            "cloud_cleaned": True,
+                        }
+                else:
+                    state = dict(chosen["state"])
+                    emit(f"  -> Resuming '{chosen['name']}' from Step {min(3, chosen['completed_step'] + 1)}...")
+
+        if not state:
+            agent_name = preselected_name or _ask("Agent project name", "my-enterprise-agent", input_fn=input_fn)
+            agent_dir = _ask("Project directory to create/save agent files", str(base_dir / agent_name), input_fn=input_fn)
+            emit("\n=== Environment & Target Platform (strictly one mode for entire flow) ===")
+            env_mode = _ask("Where will you run & deploy? (local|cloud)", "cloud", input_fn=input_fn).lower()
+            if env_mode not in ("local", "cloud"):
+                env_mode = "cloud"
+
+            cloud = "azure"
+            platform = "langgraph"
+            azure_rg = ""
+            gcp_project = ""
+            region = ""
+            deploy_endpoint = ""
+
+            if env_mode == "local":
+                emit(
+                    "Local mode selected:\n"
+                    "  - All database, AI model, MCP, and web app steps will run strictly locally."
+                )
+            else:
+                cloud_raw = _ask("Which cloud? (azure|aws|gcp)", "azure", input_fn=input_fn)
+                cloud = normalize_cloud(cloud_raw)
+                c_def = CLOUD_DEFAULTS[cloud]
+                platform = c_def["platform"]
+                region = _ask(f"{cloud.upper()} Region / Location", c_def["region"], input_fn=input_fn)
+                if cloud == "azure":
+                    azure_rg = _ask("Azure Resource Group", "devfrontierai", input_fn=input_fn)
+                    deploy_endpoint = _ask("Microsoft Foundry Project Endpoint", c_def["endpoint_example"], input_fn=input_fn)
+                elif cloud == "aws":
+                    deploy_endpoint = _ask("AWS Bedrock Agent Endpoint", f"https://bedrock-agent.{region}.amazonaws.com", input_fn=input_fn)
+                else:
+                    gcp_project = _ask("Google Cloud Project ID", "my-gcp-project", input_fn=input_fn)
+                    deploy_endpoint = _ask("Google Cloud Vertex AI Endpoint", f"https://{region}-aiplatform.googleapis.com", input_fn=input_fn)
+
+            state = {
+                "agent_name": agent_name,
+                "agent_dir": agent_dir,
+                "env_mode": env_mode,
+                "cloud": cloud,
+                "platform": platform,
+                "azure_rg": azure_rg,
+                "gcp_project": gcp_project,
+                "region": region,
+                "deploy_endpoint": deploy_endpoint,
+                "completed_step": 0,
+                "selected_domains": [],
+                "seeded_dbs": [],
+                "registered_sources": [],
+                "keyvault_url": "",
+                "provisioned_by_agentfrontier": False,
+                "cloud_server_name": "",
+            }
+            _save_state(Path(agent_dir), state)
+
+        agent_name = state["agent_name"]
+        agent_dir = state["agent_dir"]
+        agent_path = Path(agent_dir)
+        env_mode = state["env_mode"]
+        cloud = state.get("cloud", "azure")
+        platform = state.get("platform", "microsoft_foundry")
+        azure_rg = state.get("azure_rg", "")
+        gcp_project = state.get("gcp_project", "")
+        region = state.get("region", "")
+        deploy_endpoint = state.get("deploy_endpoint", "")
+        completed_step = int(state.get("completed_step", 0))
+
+        # Verify live cloud datasource existence on resume if Step 1 was previously marked done
+        if completed_step >= 1 and not dry_run and env_mode == "cloud" and state.get("cloud_server_name"):
+            srv_chk = str(state["cloud_server_name"])
+            db_exists = True
+            if cloud == "azure" and azure_rg:
+                az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
+                if az_cli:
+                    p_chk = subprocess.run([az_cli, "postgres", "flexible-server", "show", "-g", azure_rg, "-n", srv_chk], capture_output=True, text=True, check=False)
+                    db_exists = p_chk.returncode == 0
+            elif cloud == "gcp" and gcp_project:
+                gc_cli = shutil.which("gcloud") or shutil.which("gcloud.CMD")
+                if gc_cli:
+                    p_chk = subprocess.run([gc_cli, "sql", "instances", "describe", srv_chk, f"--project={gcp_project}"], capture_output=True, text=True, check=False)
+                    db_exists = p_chk.returncode == 0
+            if not db_exists:
+                emit(f"  -> Detected that Cloud PostgreSQL '{srv_chk}' was deleted; resetting to Step 1.")
+                state["saved_cloud_server_name"] = srv_chk
+                completed_step = 0
+                state["completed_step"] = 0
+                state["recreate_from_saved"] = True
+                _save_state(agent_path, state)
+
+        # --- STEP 1: Enterprise Data Source Setup ---
+        recreate_saved = bool(state.get("recreate_from_saved")) and (agent_path / "agent.spec.json").exists()
+        did_step1_recreate = False
+        if completed_step < 1 and recreate_saved:
+            emit("\n=== STEP 1: Enterprise Data Source Setup (saved project config) ===")
             selected_domains = list(state.get("selected_domains") or [])
             if not selected_domains and (agent_path / "config.json").exists():
                 try:
@@ -494,139 +507,48 @@ def run_agent_wizard(
                     pass
             if not selected_domains:
                 selected_domains = ["banking-loan"]
-            emit(f"  -> Re-using saved sample domain(s): {', '.join(selected_domains)}")
-            seeded_dbs = []
-            registered_sources = []
-            keyvault_url = ""
-            pg_password_secret = ""
-            provisioned_by_af = False
-            cloud_server_name = ""
-            pg_user = "pgadmin"
-            if env_mode == "cloud":
-                srv_name = str(state.get("saved_cloud_server_name") or f"af-pg-{selected_domains[0][:10]}")
-                emit(f"  -> Re-provisioning PostgreSQL '{srv_name}' & secret store on {cloud.upper()}...")
-                prov = af.provision_cloud_database(
-                    cloud,
-                    server_name=srv_name,
-                    database_name=SAMPLE_DOMAINS[selected_domains[0]]["default_db"],
-                    admin_user=pg_user,
-                    admin_password=None,
-                    region=region,
-                    resource_group=azure_rg or None,
-                    project_id=gcp_project or None,
-                    dry_run=dry_run,
-                    progress_fn=emit,
-                    confirm_fn=lambda q: _ask(q, "y", input_fn=input_fn).lower().startswith("y"),
-                    sku_prompt_fn=lambda r: _ask(
-                        f"Enter an Azure PostgreSQL SKU available in '{r}' (e.g. Standard_B2s, Standard_D2ds_v4) or blank to cancel",
-                        "",
-                        input_fn=input_fn,
-                    ),
-                )
-                provisioned_by_af = True
-                cloud_server_name = prov["server_name"]
-                state["db_sku"] = prov.get("sku", "")
-                pg_host = prov["host"]
-                pg_port = prov["port"]
-                pg_raw_password = prov["password"]
-                keyvault_url = prov["keyvault_url"]
-                pg_password_secret = prov["password_secret"]
-                pg_sslmode = prov["sslmode"]
+            srv_name = str(state.get("saved_cloud_server_name") or f"af-pg-{selected_domains[0][:10]}")
+            emit(f"  Saved Step 1 Info: Domain(s)={', '.join(selected_domains)} | Env={env_mode} | Cloud={cloud.upper()} | Server={srv_name}")
+            if _ask(f"Continue Step 1 with this saved config? (y/n)", "y", input_fn=input_fn).lower().startswith("y"):
+                did_step1_recreate = True
             else:
-                pg_host, pg_port, pg_user, pg_raw_password, pg_sslmode = "localhost", 5432, "postgres", "", "prefer"
-            for dom in selected_domains:
-                db_name = SAMPLE_DOMAINS[dom]["default_db"]
-                emit(f"  Seeding PostgreSQL sample DB '{dom}'...")
-                if dry_run:
-                    s_res = {
-                        "domain": dom,
-                        "connection_config": {
-                            "id": f"{dom.replace('-', '_')}_pg",
-                            "type": "postgresql",
-                            "properties": {"host": pg_host, "port": pg_port, "database": db_name, "user": pg_user, "sslmode": pg_sslmode},
-                        },
-                    }
-                else:
-                    s_res = create_postgres_sample_db(
-                        dom, host=pg_host, port=pg_port, user=pg_user,
-                        password=pg_raw_password, keyvault_url=keyvault_url or None,
-                        password_secret=pg_password_secret or None, sslmode=pg_sslmode,
-                    )
-                seeded_dbs.append(s_res)
-                registered_sources.append(s_res["connection_config"])
-            state.update({
-                "selected_domains": selected_domains,
-                "seeded_dbs": seeded_dbs,
-                "registered_sources": registered_sources,
-                "keyvault_url": keyvault_url,
-                "provisioned_by_agentfrontier": provisioned_by_af,
-                "cloud_server_name": cloud_server_name,
-                "completed_step": 1,
-            })
-            _save_state(agent_path, state)
-    elif completed_step < 1:
-        emit("\n=== STEP 1: Enterprise Data Source Setup ===")
-        ds_choice = _ask("Do you have your own datasource or want a sample datasource? (own|sample)", "sample", input_fn=input_fn).lower()
+                recreate_saved = False
+        elif completed_step >= 1:
+            emit("\n=== STEP 1: Enterprise Data Source Setup ===")
+            emit("  -> Step 1 already completed (datasource ready); moving to Step 2.")
 
-        selected_domains: list[str] = []
-        seeded_dbs: list[dict[str, Any]] = []
-        registered_sources: list[dict[str, Any]] = []
-        keyvault_url = ""
-        pg_password_secret = ""
-        provisioned_by_af = False
-        cloud_server_name = ""
-
-        if ds_choice == "own":
-            ds_type, src_id, props, keyvault_url, pg_password_secret = _prompt_own_datasource(
-                af, env_mode=env_mode, cloud=cloud, input_fn=input_fn, emit=emit
-            )
-            registered_sources.append({
-                "id": src_id,
-                "type": ds_type,
-                "properties": props,
-                "keyvault_url": keyvault_url,
-                "password_secret": pg_password_secret,
-            })
-        else:
-            emit(format_sample_db_table())
-            while not selected_domains:
-                sel_raw = _ask("Select 1, 2, or more sample databases (numbers or names)", "1", input_fn=input_fn)
-                selected_domains = parse_domain_selection(sel_raw)
+        if completed_step < 1 and did_step1_recreate:
+                emit("\n=== STEP 1: Enterprise Data Source Setup (re-creating from saved project config) ===")
+                selected_domains = list(state.get("selected_domains") or [])
+                if not selected_domains and (agent_path / "config.json").exists():
+                    try:
+                        _cfg_tmp = json.loads((agent_path / "config.json").read_text(encoding="utf-8"))
+                        for _ds in _cfg_tmp.get("data_sources") or []:
+                            _dbn = str((_ds.get("properties") or {}).get("database") or "")
+                            for _dom, _meta in SAMPLE_DOMAINS.items():
+                                if _meta["default_db"] == _dbn:
+                                    selected_domains.append(_dom)
+                    except Exception:
+                        pass
                 if not selected_domains:
-                    emit("Please enter at least one valid number or domain name from the table above.")
-            emit(f"Selected sample domains: {', '.join(selected_domains)}")
-
-            has_pg = _ask(
-                f"Do you already have a {env_mode.upper()} PostgreSQL instance? (y/n)",
-                "y",
-                input_fn=input_fn,
-            ).lower().startswith("y")
-            pg_host = "localhost"
-            pg_port = 5432
-            pg_user = "postgres" if env_mode == "local" else "pgadmin"
-            pg_sslmode = "prefer" if env_mode == "local" else "require"
-            pg_raw_password = ""
-
-            if not has_pg and env_mode == "cloud":
-                auto_prov = _ask(
-                    f"Automatically provision PostgreSQL + Secret Store + sample DB on {cloud.upper()}? (y/n)",
-                    "y",
-                    input_fn=input_fn,
-                ).lower().startswith("y")
-                if auto_prov:
-                    srv_name = _ask("New Cloud PostgreSQL Server Name", f"af-pg-{selected_domains[0][:10]}", input_fn=input_fn)
-                    user_pwd = _ask_secret(
-                        "PostgreSQL password to set & store in Key Vault/Secret Manager (blank to auto-generate)",
-                        "",
-                        input_fn=input_fn,
-                    )
-                    emit(f"  Provisioning PostgreSQL & secret store on {cloud.upper()}...")
+                    selected_domains = ["banking-loan"]
+                emit(f"  -> Re-using saved sample domain(s): {', '.join(selected_domains)}")
+                seeded_dbs = []
+                registered_sources = []
+                keyvault_url = ""
+                pg_password_secret = ""
+                provisioned_by_af = False
+                cloud_server_name = ""
+                pg_user = "pgadmin"
+                if env_mode == "cloud":
+                    srv_name = str(state.get("saved_cloud_server_name") or f"af-pg-{selected_domains[0][:10]}")
+                    emit(f"  -> Re-provisioning PostgreSQL '{srv_name}' & secret store on {cloud.upper()}...")
                     prov = af.provision_cloud_database(
                         cloud,
                         server_name=srv_name,
                         database_name=SAMPLE_DOMAINS[selected_domains[0]]["default_db"],
                         admin_user=pg_user,
-                        admin_password=user_pwd or None,
+                        admin_password=None,
                         region=region,
                         resource_group=azure_rg or None,
                         project_id=gcp_project or None,
@@ -647,364 +569,490 @@ def run_agent_wizard(
                     pg_raw_password = prov["password"]
                     keyvault_url = prov["keyvault_url"]
                     pg_password_secret = prov["password_secret"]
-                    emit(
-                        f"\n  [Cloud Setup Summary ({cloud.upper()})]\n"
-                        f"    Instance Host : {pg_host}:{pg_port}\n"
-                        f"    Admin User    : {pg_user}\n"
-                        f"    Secret Stored : {keyvault_url} (secret: {pg_password_secret})\n"
-                        f"    Status        : {prov['status']}\n"
-                    )
+                    pg_sslmode = prov["sslmode"]
                 else:
-                    has_pg = True
-
-            if has_pg:
-                pg_host = _ask("PostgreSQL Host", "localhost" if env_mode == "local" else "your-pg-server.postgres.database.azure.com", input_fn=input_fn)
-                pg_port = int(_ask("PostgreSQL Port", "5432", input_fn=input_fn))
-                pg_user = _ask("PostgreSQL Username", pg_user, input_fn=input_fn)
-                pg_sslmode = _ask("PostgreSQL sslmode", pg_sslmode, input_fn=input_fn)
-                if env_mode == "cloud":
-                    emit("\n" + keyvault_setup_instructions(cloud) + "\n")
-                    keyvault_url = _ask("Key Vault / Secret Manager URI (leave blank to use password)", "", input_fn=input_fn)
-                    if keyvault_url:
-                        pg_password_secret = _ask("Secret name for PostgreSQL password", "pg-password", input_fn=input_fn)
-                if not (keyvault_url and pg_password_secret):
-                    pg_raw_password = _ask_secret("PostgreSQL Password", os.environ.get("PG_PASSWORD", ""), input_fn=input_fn)
-
-            seed_now = _ask("Seed selected sample database(s) in PostgreSQL now? (y/n)", "y", input_fn=input_fn).lower().startswith("y")
-            if seed_now:
+                    pg_host, pg_port, pg_user, pg_raw_password, pg_sslmode = "localhost", 5432, "postgres", "", "prefer"
                 for dom in selected_domains:
+                    db_name = SAMPLE_DOMAINS[dom]["default_db"]
                     emit(f"  Seeding PostgreSQL sample DB '{dom}'...")
-                    db_res = create_postgres_sample_db(
-                        dom,
-                        host=pg_host,
-                        port=pg_port,
-                        user=pg_user,
-                        password=pg_raw_password,
-                        sslmode=pg_sslmode,
-                        keyvault_url=keyvault_url or None,
-                        password_secret=pg_password_secret or None,
-                    )
-                    seeded_dbs.append(db_res)
-                    emit(f"    -> Ready: {db_res['database']} on {pg_host}")
+                    if dry_run:
+                        s_res = {
+                            "domain": dom,
+                            "connection_config": {
+                                "id": f"{dom.replace('-', '_')}_pg",
+                                "type": "postgresql",
+                                "properties": {"host": pg_host, "port": pg_port, "database": db_name, "user": pg_user, "sslmode": pg_sslmode},
+                            },
+                        }
+                    else:
+                        s_res = create_postgres_sample_db(
+                            dom, host=pg_host, port=pg_port, user=pg_user,
+                            password=pg_raw_password, keyvault_url=keyvault_url or None,
+                            password_secret=pg_password_secret or None, sslmode=pg_sslmode,
+                        )
+                    seeded_dbs.append(s_res)
+                    registered_sources.append(s_res["connection_config"])
+                state.update({
+                    "selected_domains": selected_domains,
+                    "seeded_dbs": seeded_dbs,
+                    "registered_sources": registered_sources,
+                    "keyvault_url": keyvault_url,
+                    "provisioned_by_agentfrontier": provisioned_by_af,
+                    "cloud_server_name": cloud_server_name,
+                    "completed_step": 1,
+                })
+                _save_state(agent_path, state)
+        elif completed_step < 1:
+            emit("\n=== STEP 1: Enterprise Data Source Setup ===")
+            ds_choice = _ask("Do you have your own datasource or want a sample datasource? (own|sample)", "sample", input_fn=input_fn).lower()
 
-            for dom in selected_domains:
-                db_name = SAMPLE_DOMAINS[dom]["default_db"]
-                props = {"host": pg_host, "port": pg_port, "database": db_name, "user": pg_user, "sslmode": pg_sslmode}
-                if not (keyvault_url and pg_password_secret):
-                    props["password"] = pg_raw_password
+            selected_domains: list[str] = []
+            seeded_dbs: list[dict[str, Any]] = []
+            registered_sources: list[dict[str, Any]] = []
+            keyvault_url = ""
+            pg_password_secret = ""
+            provisioned_by_af = False
+            cloud_server_name = ""
+
+            if ds_choice == "own":
+                ds_type, src_id, props, keyvault_url, pg_password_secret = _prompt_own_datasource(
+                    af, env_mode=env_mode, cloud=cloud, input_fn=input_fn, emit=emit
+                )
                 registered_sources.append({
-                    "id": f"{dom.replace('-', '_')}_pg",
-                    "type": "postgresql",
+                    "id": src_id,
+                    "type": ds_type,
                     "properties": props,
                     "keyvault_url": keyvault_url,
                     "password_secret": pg_password_secret,
                 })
+            else:
+                emit(format_sample_db_table())
+                while not selected_domains:
+                    sel_raw = _ask("Select 1, 2, or more sample databases (numbers or names)", "1", input_fn=input_fn)
+                    selected_domains = parse_domain_selection(sel_raw)
+                    if not selected_domains:
+                        emit("Please enter at least one valid number or domain name from the table above.")
+                emit(f"Selected sample domains: {', '.join(selected_domains)}")
 
-        state.update({
-            "selected_domains": selected_domains,
-            "seeded_dbs": seeded_dbs,
-            "registered_sources": registered_sources,
-            "keyvault_url": keyvault_url,
-            "provisioned_by_agentfrontier": provisioned_by_af,
-            "cloud_server_name": cloud_server_name,
-            "completed_step": 1,
-        })
-        _save_state(agent_path, state)
+                has_pg = _ask(
+                    f"Do you already have a {env_mode.upper()} PostgreSQL instance? (y/n)",
+                    "y",
+                    input_fn=input_fn,
+                ).lower().startswith("y")
+                pg_host = "localhost"
+                pg_port = 5432
+                pg_user = "postgres" if env_mode == "local" else "pgadmin"
+                pg_sslmode = "prefer" if env_mode == "local" else "require"
+                pg_raw_password = ""
 
-    selected_domains = state.get("selected_domains", [])
-    seeded_dbs = state.get("seeded_dbs", [])
-    registered_sources = state.get("registered_sources", [])
-    keyvault_url = state.get("keyvault_url", "")
+                if not has_pg and env_mode == "cloud":
+                    auto_prov = _ask(
+                        f"Automatically provision PostgreSQL + Secret Store + sample DB on {cloud.upper()}? (y/n)",
+                        "y",
+                        input_fn=input_fn,
+                    ).lower().startswith("y")
+                    if auto_prov:
+                        srv_name = _ask("New Cloud PostgreSQL Server Name", f"af-pg-{selected_domains[0][:10]}", input_fn=input_fn)
+                        user_pwd = _ask_secret(
+                            "PostgreSQL password to set & store in Key Vault/Secret Manager (blank to auto-generate)",
+                            "",
+                            input_fn=input_fn,
+                        )
+                        emit(f"  Provisioning PostgreSQL & secret store on {cloud.upper()}...")
+                        prov = af.provision_cloud_database(
+                            cloud,
+                            server_name=srv_name,
+                            database_name=SAMPLE_DOMAINS[selected_domains[0]]["default_db"],
+                            admin_user=pg_user,
+                            admin_password=user_pwd or None,
+                            region=region,
+                            resource_group=azure_rg or None,
+                            project_id=gcp_project or None,
+                            dry_run=dry_run,
+                            progress_fn=emit,
+                            confirm_fn=lambda q: _ask(q, "y", input_fn=input_fn).lower().startswith("y"),
+                            sku_prompt_fn=lambda r: _ask(
+                                f"Enter an Azure PostgreSQL SKU available in '{r}' (e.g. Standard_B2s, Standard_D2ds_v4) or blank to cancel",
+                                "",
+                                input_fn=input_fn,
+                            ),
+                        )
+                        provisioned_by_af = True
+                        cloud_server_name = prov["server_name"]
+                        state["db_sku"] = prov.get("sku", "")
+                        pg_host = prov["host"]
+                        pg_port = prov["port"]
+                        pg_raw_password = prov["password"]
+                        keyvault_url = prov["keyvault_url"]
+                        pg_password_secret = prov["password_secret"]
+                        emit(
+                            f"\n  [Cloud Setup Summary ({cloud.upper()})]\n"
+                            f"    Instance Host : {pg_host}:{pg_port}\n"
+                            f"    Admin User    : {pg_user}\n"
+                            f"    Secret Stored : {keyvault_url} (secret: {pg_password_secret})\n"
+                            f"    Status        : {prov['status']}\n"
+                        )
+                    else:
+                        has_pg = True
 
-    # --- STEP 2: AI Model, Agent Specification & Governance (follows env_mode strictly) ---
-    if int(state.get("completed_step", 0)) < 2 and recreate_saved:
-        emit("\n=== STEP 2: AI Model, Agent Specification & Governance (saved project config) ===")
-        saved_spec = json.loads((agent_path / "agent.spec.json").read_text(encoding="utf-8"))
-        llm_cfg = saved_spec.get("llm") or {}
-        llm_model = str(llm_cfg.get("model") or CLOUD_DEFAULTS.get(cloud, {}).get("llm_model") or "gpt-4.1-mini")
-        task_spec = str(saved_spec.get("description") or f"Analyze {', '.join(selected_domains)} data.")
-        agent_type = str(saved_spec.get("agent_type") or "conversational")
-        auth_mode = str((saved_spec.get("agent_auth") or {}).get("provider") or "entra")
-        emit(f"  Saved Step 2 Info: Model={llm_model} | Type={agent_type} | Auth={auth_mode} | Spec={task_spec[:60]}")
-        if _ask("Continue Step 2 with this saved config? (y/n)", "y", input_fn=input_fn).lower().startswith("y"):
-            cfg_file = agent_path / "config.json"
-            if cfg_file.exists():
-                try:
-                    cfg_obj = json.loads(cfg_file.read_text(encoding="utf-8"))
-                    cfg_obj["data_sources"] = []
-                    cfg_file.write_text(json.dumps(cfg_obj, indent=2), encoding="utf-8")
-                except Exception:
-                    pass
+                if has_pg:
+                    pg_host = _ask("PostgreSQL Host", "localhost" if env_mode == "local" else "your-pg-server.postgres.database.azure.com", input_fn=input_fn)
+                    pg_port = int(_ask("PostgreSQL Port", "5432", input_fn=input_fn))
+                    pg_user = _ask("PostgreSQL Username", pg_user, input_fn=input_fn)
+                    pg_sslmode = _ask("PostgreSQL sslmode", pg_sslmode, input_fn=input_fn)
+                    if env_mode == "cloud":
+                        emit("\n" + keyvault_setup_instructions(cloud) + "\n")
+                        keyvault_url = _ask("Key Vault / Secret Manager URI (leave blank to use password)", "", input_fn=input_fn)
+                        if keyvault_url:
+                            pg_password_secret = _ask("Secret name for PostgreSQL password", "pg-password", input_fn=input_fn)
+                    if not (keyvault_url and pg_password_secret):
+                        pg_raw_password = _ask_secret("PostgreSQL Password", os.environ.get("PG_PASSWORD", ""), input_fn=input_fn)
+
+                seed_now = _ask("Seed selected sample database(s) in PostgreSQL now? (y/n)", "y", input_fn=input_fn).lower().startswith("y")
+                if seed_now:
+                    for dom in selected_domains:
+                        emit(f"  Seeding PostgreSQL sample DB '{dom}'...")
+                        db_res = create_postgres_sample_db(
+                            dom,
+                            host=pg_host,
+                            port=pg_port,
+                            user=pg_user,
+                            password=pg_raw_password,
+                            sslmode=pg_sslmode,
+                            keyvault_url=keyvault_url or None,
+                            password_secret=pg_password_secret or None,
+                        )
+                        seeded_dbs.append(db_res)
+                        emit(f"    -> Ready: {db_res['database']} on {pg_host}")
+
+                for dom in selected_domains:
+                    db_name = SAMPLE_DOMAINS[dom]["default_db"]
+                    props = {"host": pg_host, "port": pg_port, "database": db_name, "user": pg_user, "sslmode": pg_sslmode}
+                    if not (keyvault_url and pg_password_secret):
+                        props["password"] = pg_raw_password
+                    registered_sources.append({
+                        "id": f"{dom.replace('-', '_')}_pg",
+                        "type": "postgresql",
+                        "properties": props,
+                        "keyvault_url": keyvault_url,
+                        "password_secret": pg_password_secret,
+                    })
+
+            state.update({
+                "selected_domains": selected_domains,
+                "seeded_dbs": seeded_dbs,
+                "registered_sources": registered_sources,
+                "keyvault_url": keyvault_url,
+                "provisioned_by_agentfrontier": provisioned_by_af,
+                "cloud_server_name": cloud_server_name,
+                "completed_step": 1,
+            })
+            _save_state(agent_path, state)
+
+        selected_domains = state.get("selected_domains", [])
+        seeded_dbs = state.get("seeded_dbs", [])
+        registered_sources = state.get("registered_sources", [])
+        keyvault_url = state.get("keyvault_url", "")
+
+        # --- STEP 2: AI Model, Agent Specification & Governance (follows env_mode strictly) ---
+        if int(state.get("completed_step", 0)) < 2 and recreate_saved:
+            emit("\n=== STEP 2: AI Model, Agent Specification & Governance (saved project config) ===")
+            saved_spec = json.loads((agent_path / "agent.spec.json").read_text(encoding="utf-8"))
+            llm_cfg = saved_spec.get("llm") or {}
+            llm_model = str(llm_cfg.get("model") or CLOUD_DEFAULTS.get(cloud, {}).get("llm_model") or "gpt-4.1-mini")
+            task_spec = str(saved_spec.get("description") or f"Analyze {', '.join(selected_domains)} data.")
+            agent_type = str(saved_spec.get("agent_type") or "conversational")
+            auth_mode = str((saved_spec.get("agent_auth") or {}).get("provider") or "entra")
+            emit(f"  Saved Step 2 Info: Model={llm_model} | Type={agent_type} | Auth={auth_mode} | Spec={task_spec[:60]}")
+            if _ask("Continue Step 2 with this saved config? (y/n)", "y", input_fn=input_fn).lower().startswith("y"):
+                cfg_file = agent_path / "config.json"
+                if cfg_file.exists():
+                    try:
+                        cfg_obj = json.loads(cfg_file.read_text(encoding="utf-8"))
+                        cfg_obj["data_sources"] = []
+                        cfg_file.write_text(json.dumps(cfg_obj, indent=2), encoding="utf-8")
+                    except Exception:
+                        pass
+                for src in registered_sources:
+                    add_datasource_from_config(
+                        agent_dir,
+                        source_type=src["type"],
+                        source_id=src["id"],
+                        properties=src["properties"],
+                        keyvault_url=src.get("keyvault_url") or keyvault_url or None,
+                        password_secret=src.get("password_secret") or None,
+                    )
+                emit(
+                    render_architecture_diagram(
+                        agent_name=agent_name,
+                        agent_type=agent_type,
+                        auth_mode=auth_mode,
+                        platform=platform,
+                        orchestration=saved_spec.get("orchestration") or {"mode": str(saved_spec.get("mode") or "single"), "agents": ["primary_analyst"]},
+                        governance_info=saved_spec.get("governance") or {"rules_count": 1},
+                        datasources=registered_sources,
+                        keyvault_url=keyvault_url,
+                    )
+                )
+                state.update({
+                    "model": llm_model,
+                    "recreate_from_saved": False,
+                    "completed_step": 2,
+                })
+                _save_state(agent_path, state)
+            else:
+                recreate_saved = False
+        elif int(state.get("completed_step", 0)) >= 2:
+            emit("\n=== STEP 2: AI Model, Agent Specification & Governance ===")
+            emit("  -> Step 2 already completed (spec & governance ready); moving to Step 3.")
+
+        if int(state.get("completed_step", 0)) < 2:
+            if env_mode == "cloud":
+                c_def = CLOUD_DEFAULTS[cloud]
+                llm_provider = c_def["llm_provider"]
+                llm_model = _ask(f"Cloud AI Model Name ({cloud.upper()})", c_def["llm_model"], input_fn=input_fn)
+                auto_model_dep = _ask(f"Deploy/enable model '{llm_model}' on {cloud.upper()} automatically? (y/n)", "n", input_fn=input_fn).lower().startswith("y")
+                if auto_model_dep:
+                    m_res = af.deploy_cloud_model(
+                        cloud,
+                        model_name=llm_model,
+                        region=region,
+                        resource_group=azure_rg or None,
+                        project_id=gcp_project or None,
+                        endpoint=deploy_endpoint or None,
+                    )
+                    emit(f"  -> Model '{m_res['model']}' status: {m_res['status']}")
+            else:
+                llm_provider = _ask("Local / API-key LLM provider (mock|openai|claude|gemini)", "mock", input_fn=input_fn)
+                default_m = "mock-analyst" if llm_provider == "mock" else ("gpt-4o-mini" if llm_provider == "openai" else ("gemini-2.5-flash" if llm_provider == "gemini" else "claude-3-5-sonnet-20241022"))
+                llm_model = _ask("LLM model name", default_m, input_fn=input_fn)
+
+            task_spec = _ask(
+                "What do you want your agent to do with this data?",
+                f"Analyze {', '.join(selected_domains) or (registered_sources[0]['id'] if registered_sources else 'enterprise')} data, detect risks, and answer questions.",
+                input_fn=input_fn,
+            )
+            agent_type = _ask("Agent type (conversational|autonomous)", "conversational", input_fn=input_fn)
+            auth_mode = _ask("Agent auth mode (entra|oauth2|api_key|none)", "none" if env_mode == "local" else ("entra" if cloud == "azure" else "oauth2"), input_fn=input_fn)
+
+            repo_default_policy = Path(__file__).resolve().parents[3] / "sampleagents" / "default_banking_policy.json"
+            default_pol_str = str(repo_default_policy) if repo_default_policy.exists() else ""
+            gov_input = _ask("Governance policy JSON file or endpoint URL (blank for built-in default)", default_pol_str, input_fn=input_fn)
+
+            init_agent_project(
+                agent_dir,
+                name=agent_name,
+                description=task_spec,
+                template="single-analyst",
+                platform=platform,
+                auth_mode=auth_mode,
+                agent_type=agent_type,
+                llm_provider=llm_provider,
+                llm_model=llm_model,
+            )
+
             for src in registered_sources:
                 add_datasource_from_config(
                     agent_dir,
                     source_type=src["type"],
                     source_id=src["id"],
                     properties=src["properties"],
-                    keyvault_url=src.get("keyvault_url") or keyvault_url or None,
+                    keyvault_url=src.get("keyvault_url") or None,
                     password_secret=src.get("password_secret") or None,
                 )
+
+            orch_res = analyze_task_and_orchestrate(agent_dir, task_text=task_spec)
+
+            if gov_input:
+                if gov_input.startswith(("http://", "https://")):
+                    gov_res = add_governance(agent_dir, policy_endpoint=gov_input)
+                else:
+                    gov_res = add_governance(agent_dir, policy_file=gov_input)
+            else:
+                default_pol_path = agent_path / "policy.json"
+                default_pol_path.write_text(json.dumps(DEFAULT_POLICY, indent=2), encoding="utf-8")
+                gov_res = add_governance(agent_dir, policy_file=default_pol_path)
+
             emit(
                 render_architecture_diagram(
                     agent_name=agent_name,
                     agent_type=agent_type,
                     auth_mode=auth_mode,
                     platform=platform,
-                    orchestration=saved_spec.get("orchestration") or {"mode": str(saved_spec.get("mode") or "single"), "agents": ["primary_analyst"]},
-                    governance_info=saved_spec.get("governance") or {"rules_count": 1},
+                    orchestration=orch_res,
+                    governance_info=gov_res,
                     datasources=registered_sources,
                     keyvault_url=keyvault_url,
                 )
             )
             state.update({
-                "model": llm_model,
-                "recreate_from_saved": False,
+                "orchestration": orch_res,
+                "governance": gov_res,
                 "completed_step": 2,
             })
             _save_state(agent_path, state)
-        else:
-            recreate_saved = False
-    elif int(state.get("completed_step", 0)) >= 2:
-        emit("\n=== STEP 2: AI Model, Agent Specification & Governance ===")
-        emit("  -> Step 2 already completed (spec & governance ready); moving to Step 3.")
 
-    if int(state.get("completed_step", 0)) < 2:
-        if env_mode == "cloud":
-            c_def = CLOUD_DEFAULTS[cloud]
-            llm_provider = c_def["llm_provider"]
-            llm_model = _ask(f"Cloud AI Model Name ({cloud.upper()})", c_def["llm_model"], input_fn=input_fn)
-            auto_model_dep = _ask(f"Deploy/enable model '{llm_model}' on {cloud.upper()} automatically? (y/n)", "n", input_fn=input_fn).lower().startswith("y")
-            if auto_model_dep:
-                m_res = af.deploy_cloud_model(
-                    cloud,
-                    model_name=llm_model,
-                    region=region,
-                    resource_group=azure_rg or None,
-                    project_id=gcp_project or None,
-                    endpoint=deploy_endpoint or None,
+        orch_res = state.get("orchestration", {})
+        gov_res = state.get("governance", {})
+
+        # --- STEP 3: Unified Deployment via AgentFrontier SDK ---
+        emit("=== STEP 3: Deployment (powered by AgentFrontier SDK) ===")
+        deploy_out: dict[str, Any] = state.get("deployment", {})
+        if env_mode == "local":
+            trigger = _ask("Deploy locally (local MCP service + local web app)? (y/n)", "y", input_fn=input_fn)
+            if trigger.lower().startswith("y"):
+                start_mcp = _ask("Start local MCP service in background now? (y/n)", "n", input_fn=input_fn).lower().startswith("y")
+                emit("  -> Configuring local MCP service & generating conversational web app...")
+                deploy_out = af.deploy_local_webapp(agent_dir, start_mcp=start_mcp)
+                dep_dir = agent_path / "deployments"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                res_file = dep_dir / "deployment_result.json"
+                res_file.write_text(json.dumps(deploy_out, indent=2), encoding="utf-8")
+                emit(
+                    "\n======================================================================\n"
+                    "  Local Deployment Summary\n"
+                    "======================================================================\n"
+                    f"  Agent         : {agent_name}\n"
+                    f"  Mode          : {deploy_out.get('platform')}\n"
+                    f"  Web App URL   : {deploy_out.get('webapp_url')}\n"
+                    f"  Local MCP URL : {deploy_out.get('mcp_url')}\n"
+                    f"  How to Run    : python \"{deploy_out.get('webapp_file')}\"\n"
+                    f"  Result JSON   : {res_file}\n"
+                    f"  Time Elapsed  : {_fmt_elapsed(time.monotonic() - wizard_t0)}\n"
+                    "======================================================================"
                 )
-                emit(f"  -> Model '{m_res['model']}' status: {m_res['status']}")
+                from .cloud_provisioner import estimate_monthly_cost
+
+                cost = estimate_monthly_cost(
+                    cloud,
+                    model=str(state.get("model") or ""),
+                    provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
+                    db_sku=str(state.get("db_sku") or ""),
+                    has_cloud_mcp=True,
+                )
+                emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
+                for item in cost["items"]:
+                    emit(f"    - {item['component']:<48} ${item['min_usd']:>5.2f} - ${item['max_usd']:>5.2f}/mo  ({item['note']})")
+                emit(f"    -> Estimated Total: ${cost['total_min_usd']:.2f} - ${cost['total_max_usd']:.2f}/mo\n")
+                state.update({"deployment": deploy_out, "completed_step": 3})
+                _save_state(agent_path, state)
         else:
-            llm_provider = _ask("Local / API-key LLM provider (mock|openai|claude|gemini)", "mock", input_fn=input_fn)
-            default_m = "mock-analyst" if llm_provider == "mock" else ("gpt-4o-mini" if llm_provider == "openai" else ("gemini-2.5-flash" if llm_provider == "gemini" else "claude-3-5-sonnet-20241022"))
-            llm_model = _ask("LLM model name", default_m, input_fn=input_fn)
+            trigger = _ask(f"Deploy to {cloud.upper()} ({platform}) now? (y/n)", "y", input_fn=input_fn)
+            if trigger.lower().startswith("y"):
+                if cloud == "gcp" and not gcp_project:
+                    kv_parts = [p for p in str(keyvault_url).split("/") if p]
+                    inferred_gcp = kv_parts[1] if len(kv_parts) >= 2 and kv_parts[0] == "projects" else "devfrontierai"
+                    gcp_project = _ask("Google Cloud Project ID", inferred_gcp, input_fn=input_fn)
+                    region = region or "us-central1"
+                    deploy_endpoint = deploy_endpoint or f"https://{region}-aiplatform.googleapis.com"
+                deploy_env = _ask("Deployment environment (dev|staging|prod)", "prod", input_fn=input_fn)
+                api_key = ""
+                if not dry_run and cloud == "azure":
+                    import socket
+                    from urllib.parse import urlparse, urlunparse
+                    ep_parsed = urlparse(deploy_endpoint or "")
+                    ep_host = ep_parsed.hostname or ""
+                    dns_ok = False
+                    if ep_host and "<" not in ep_host:
+                        try:
+                            socket.getaddrinfo(ep_host, 443)
+                            dns_ok = True
+                        except OSError:
+                            dns_ok = False
+                    if not dns_ok:
+                        discovered_base = ""
+                        if azure_rg:
+                            az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
+                            if az_cli:
+                                try:
+                                    ep_proc = subprocess.run(
+                                        [az_cli, "cognitiveservices", "account", "list", "-g", azure_rg, "--query", "[?kind=='AIServices'].properties.endpoint | [0]", "-o", "tsv"],
+                                        capture_output=True, text=True, timeout=15,
+                                    )
+                                    if ep_proc.returncode == 0 and (ep_proc.stdout or "").strip():
+                                        discovered_base = ep_proc.stdout.strip()
+                                except Exception:
+                                    pass
+                        if discovered_base:
+                            base_p = urlparse(discovered_base)
+                            fixed_ep = urlunparse((base_p.scheme or "https", base_p.netloc, ep_parsed.path or "/api/projects/default", "", "", ""))
+                            emit(f"  -> Foundry host '{ep_host}' not resolvable; using discovered Foundry endpoint: {fixed_ep}")
+                            deploy_endpoint = fixed_ep
+                        else:
+                            deploy_endpoint = _ask("Foundry endpoint hostname did not resolve. Enter valid Microsoft Foundry Project Endpoint", deploy_endpoint, input_fn=input_fn)
+                    api_key = _ask_secret("Foundry API Key (blank to use 'az login' Entra ID token)", os.environ.get("AZURE_FOUNDRY_API_KEY", ""), input_fn=input_fn)
+                dep = deploy_from_spec(
+                    agent_dir,
+                    platform=platform,
+                    environment=deploy_env,
+                    endpoint=deploy_endpoint,
+                    api_key=api_key or None,
+                    keyvault_url=keyvault_url or None,
+                    azure_resource_group=azure_rg or None,
+                    gcp_project=gcp_project or None,
+                    location=region or None,
+                    auto_mcp=True,
+                    dry_run=dry_run,
+                    progress_fn=emit,
+                )
+                deploy_out = dep.to_dict()
+                deploy_out["portal_url"] = dep.metadata.get("portal_url", "")
+                res_file = agent_path / "deployments" / "deployment_result.json"
+                emit(
+                    "\n======================================================================\n"
+                    "  Deployment Summary\n"
+                    "======================================================================\n"
+                    f"  Agent         : {agent_name}\n"
+                    f"  Status        : {deploy_out.get('status')} ({deploy_out.get('mode')})\n"
+                    f"  Deployment ID : {deploy_out.get('deployment_id')}\n"
+                    f"  Platform      : {deploy_out.get('platform')} ({cloud.upper()})\n"
+                    f"  Endpoint      : {deploy_out.get('endpoint')}\n"
+                    f"  Console URL   : {deploy_out.get('portal_url')}\n"
+                    f"  How to Test   : python \"{agent_path / 'run.py'}\"\n"
+                    f"  Result JSON   : {res_file}\n"
+                    f"  Time Elapsed  : {_fmt_elapsed(time.monotonic() - wizard_t0)}\n"
+                    "======================================================================"
+                )
+                from .cloud_provisioner import estimate_monthly_cost
 
-        task_spec = _ask(
-            "What do you want your agent to do with this data?",
-            f"Analyze {', '.join(selected_domains) or (registered_sources[0]['id'] if registered_sources else 'enterprise')} data, detect risks, and answer questions.",
-            input_fn=input_fn,
-        )
-        agent_type = _ask("Agent type (conversational|autonomous)", "conversational", input_fn=input_fn)
-        auth_mode = _ask("Agent auth mode (entra|oauth2|api_key|none)", "none" if env_mode == "local" else ("entra" if cloud == "azure" else "oauth2"), input_fn=input_fn)
+                cost = estimate_monthly_cost(
+                    cloud,
+                    model=str(state.get("model") or ""),
+                    provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
+                    db_sku=str(state.get("db_sku") or ""),
+                    has_cloud_mcp=True,
+                )
+                emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
+                for item in cost["items"]:
+                    emit(f"    - {item['component']:<48} ${item['min_usd']:>5.2f} - ${item['max_usd']:>5.2f}/mo  ({item['note']})")
+                emit(f"    -> Estimated Total: ${cost['total_min_usd']:.2f} - ${cost['total_max_usd']:.2f}/mo\n")
+                state.update({
+                    "gcp_project": gcp_project,
+                    "region": region,
+                    "deploy_endpoint": deploy_endpoint,
+                    "deployment": deploy_out,
+                    "completed_step": 3,
+                })
+                _save_state(agent_path, state)
 
-        repo_default_policy = Path(__file__).resolve().parents[3] / "sampleagents" / "default_banking_policy.json"
-        default_pol_str = str(repo_default_policy) if repo_default_policy.exists() else ""
-        gov_input = _ask("Governance policy JSON file or endpoint URL (blank for built-in default)", default_pol_str, input_fn=input_fn)
-
-        init_agent_project(
-            agent_dir,
-            name=agent_name,
-            description=task_spec,
-            template="single-analyst",
-            platform=platform,
-            auth_mode=auth_mode,
-            agent_type=agent_type,
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-        )
-
-        for src in registered_sources:
-            add_datasource_from_config(
-                agent_dir,
-                source_type=src["type"],
-                source_id=src["id"],
-                properties=src["properties"],
-                keyvault_url=src.get("keyvault_url") or None,
-                password_secret=src.get("password_secret") or None,
-            )
-
-        orch_res = analyze_task_and_orchestrate(agent_dir, task_text=task_spec)
-
-        if gov_input:
-            if gov_input.startswith(("http://", "https://")):
-                gov_res = add_governance(agent_dir, policy_endpoint=gov_input)
-            else:
-                gov_res = add_governance(agent_dir, policy_file=gov_input)
-        else:
-            default_pol_path = agent_path / "policy.json"
-            default_pol_path.write_text(json.dumps(DEFAULT_POLICY, indent=2), encoding="utf-8")
-            gov_res = add_governance(agent_dir, policy_file=default_pol_path)
-
-        emit(
-            render_architecture_diagram(
-                agent_name=agent_name,
-                agent_type=agent_type,
-                auth_mode=auth_mode,
-                platform=platform,
-                orchestration=orch_res,
-                governance_info=gov_res,
-                datasources=registered_sources,
-                keyvault_url=keyvault_url,
-            )
-        )
-        state.update({
+        return {
+            "env_mode": env_mode,
+            "cloud": cloud if env_mode == "cloud" else "local",
+            "agent_dir": str(agent_path.resolve()),
+            "agent_name": agent_name,
+            "selected_domains": selected_domains,
+            "seeded_dbs": seeded_dbs,
             "orchestration": orch_res,
             "governance": gov_res,
-            "completed_step": 2,
-        })
-        _save_state(agent_path, state)
-
-    orch_res = state.get("orchestration", {})
-    gov_res = state.get("governance", {})
-
-    # --- STEP 3: Unified Deployment via AgentFrontier SDK ---
-    emit("=== STEP 3: Deployment (powered by AgentFrontier SDK) ===")
-    deploy_out: dict[str, Any] = state.get("deployment", {})
-    if env_mode == "local":
-        trigger = _ask("Deploy locally (local MCP service + local web app)? (y/n)", "y", input_fn=input_fn)
-        if trigger.lower().startswith("y"):
-            start_mcp = _ask("Start local MCP service in background now? (y/n)", "n", input_fn=input_fn).lower().startswith("y")
-            emit("  -> Configuring local MCP service & generating conversational web app...")
-            deploy_out = af.deploy_local_webapp(agent_dir, start_mcp=start_mcp)
-            dep_dir = agent_path / "deployments"
-            dep_dir.mkdir(parents=True, exist_ok=True)
-            res_file = dep_dir / "deployment_result.json"
-            res_file.write_text(json.dumps(deploy_out, indent=2), encoding="utf-8")
-            emit(
-                "\n======================================================================\n"
-                "  Local Deployment Summary\n"
-                "======================================================================\n"
-                f"  Agent         : {agent_name}\n"
-                f"  Mode          : {deploy_out.get('platform')}\n"
-                f"  Web App URL   : {deploy_out.get('webapp_url')}\n"
-                f"  Local MCP URL : {deploy_out.get('mcp_url')}\n"
-                f"  How to Run    : python \"{deploy_out.get('webapp_file')}\"\n"
-                f"  Result JSON   : {res_file}\n"
-                f"  Time Elapsed  : {_fmt_elapsed(time.monotonic() - wizard_t0)}\n"
-                "======================================================================"
-            )
-            from .cloud_provisioner import estimate_monthly_cost
-
-            cost = estimate_monthly_cost(
-                cloud,
-                model=str(state.get("model") or ""),
-                provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
-                db_sku=str(state.get("db_sku") or ""),
-                has_cloud_mcp=True,
-            )
-            emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
-            for item in cost["items"]:
-                emit(f"    - {item['component']:<48} ${item['min_usd']:>5.2f} - ${item['max_usd']:>5.2f}/mo  ({item['note']})")
-            emit(f"    -> Estimated Total: ${cost['total_min_usd']:.2f} - ${cost['total_max_usd']:.2f}/mo\n")
-            state.update({"deployment": deploy_out, "completed_step": 3})
+            "deployment": deploy_out,
+        }
+    except _WizardGracefulExit:
+        return _handle_graceful_exit()
+    except KeyboardInterrupt:
+        reader = input_fn or (lambda p: input(p))
+        if _confirm_ctrl_c_exit(reader):
+            return _handle_graceful_exit()
+        if agent_path is not None and state:
             _save_state(agent_path, state)
-    else:
-        trigger = _ask(f"Deploy to {cloud.upper()} ({platform}) now? (y/n)", "y", input_fn=input_fn)
-        if trigger.lower().startswith("y"):
-            if cloud == "gcp" and not gcp_project:
-                kv_parts = [p for p in str(keyvault_url).split("/") if p]
-                inferred_gcp = kv_parts[1] if len(kv_parts) >= 2 and kv_parts[0] == "projects" else "devfrontierai"
-                gcp_project = _ask("Google Cloud Project ID", inferred_gcp, input_fn=input_fn)
-                region = region or "us-central1"
-                deploy_endpoint = deploy_endpoint or f"https://{region}-aiplatform.googleapis.com"
-            deploy_env = _ask("Deployment environment (dev|staging|prod)", "prod", input_fn=input_fn)
-            api_key = ""
-            if not dry_run and cloud == "azure":
-                import socket
-                from urllib.parse import urlparse, urlunparse
-                ep_parsed = urlparse(deploy_endpoint or "")
-                ep_host = ep_parsed.hostname or ""
-                dns_ok = False
-                if ep_host and "<" not in ep_host:
-                    try:
-                        socket.getaddrinfo(ep_host, 443)
-                        dns_ok = True
-                    except OSError:
-                        dns_ok = False
-                if not dns_ok:
-                    discovered_base = ""
-                    if azure_rg:
-                        az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
-                        if az_cli:
-                            try:
-                                ep_proc = subprocess.run(
-                                    [az_cli, "cognitiveservices", "account", "list", "-g", azure_rg, "--query", "[?kind=='AIServices'].properties.endpoint | [0]", "-o", "tsv"],
-                                    capture_output=True, text=True, timeout=15,
-                                )
-                                if ep_proc.returncode == 0 and (ep_proc.stdout or "").strip():
-                                    discovered_base = ep_proc.stdout.strip()
-                            except Exception:
-                                pass
-                    if discovered_base:
-                        base_p = urlparse(discovered_base)
-                        fixed_ep = urlunparse((base_p.scheme or "https", base_p.netloc, ep_parsed.path or "/api/projects/default", "", "", ""))
-                        emit(f"  -> Foundry host '{ep_host}' not resolvable; using discovered Foundry endpoint: {fixed_ep}")
-                        deploy_endpoint = fixed_ep
-                    else:
-                        deploy_endpoint = _ask("Foundry endpoint hostname did not resolve. Enter valid Microsoft Foundry Project Endpoint", deploy_endpoint, input_fn=input_fn)
-                api_key = _ask_secret("Foundry API Key (blank to use 'az login' Entra ID token)", os.environ.get("AZURE_FOUNDRY_API_KEY", ""), input_fn=input_fn)
-            dep = deploy_from_spec(
-                agent_dir,
-                platform=platform,
-                environment=deploy_env,
-                endpoint=deploy_endpoint,
-                api_key=api_key or None,
-                keyvault_url=keyvault_url or None,
-                azure_resource_group=azure_rg or None,
-                gcp_project=gcp_project or None,
-                location=region or None,
-                auto_mcp=True,
-                dry_run=dry_run,
-                progress_fn=emit,
-            )
-            deploy_out = dep.to_dict()
-            deploy_out["portal_url"] = dep.metadata.get("portal_url", "")
-            res_file = agent_path / "deployments" / "deployment_result.json"
-            emit(
-                "\n======================================================================\n"
-                "  Deployment Summary\n"
-                "======================================================================\n"
-                f"  Agent         : {agent_name}\n"
-                f"  Status        : {deploy_out.get('status')} ({deploy_out.get('mode')})\n"
-                f"  Deployment ID : {deploy_out.get('deployment_id')}\n"
-                f"  Platform      : {deploy_out.get('platform')} ({cloud.upper()})\n"
-                f"  Endpoint      : {deploy_out.get('endpoint')}\n"
-                f"  Console URL   : {deploy_out.get('portal_url')}\n"
-                f"  How to Test   : python \"{agent_path / 'run.py'}\"\n"
-                f"  Result JSON   : {res_file}\n"
-                f"  Time Elapsed  : {_fmt_elapsed(time.monotonic() - wizard_t0)}\n"
-                "======================================================================"
-            )
-            from .cloud_provisioner import estimate_monthly_cost
-
-            cost = estimate_monthly_cost(
-                cloud,
-                model=str(state.get("model") or ""),
-                provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
-                db_sku=str(state.get("db_sku") or ""),
-                has_cloud_mcp=True,
-            )
-            emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
-            for item in cost["items"]:
-                emit(f"    - {item['component']:<48} ${item['min_usd']:>5.2f} - ${item['max_usd']:>5.2f}/mo  ({item['note']})")
-            emit(f"    -> Estimated Total: ${cost['total_min_usd']:.2f} - ${cost['total_max_usd']:.2f}/mo\n")
-            state.update({
-                "gcp_project": gcp_project,
-                "region": region,
-                "deploy_endpoint": deploy_endpoint,
-                "deployment": deploy_out,
-                "completed_step": 3,
-            })
-            _save_state(agent_path, state)
-
-    return {
-        "env_mode": env_mode,
-        "cloud": cloud if env_mode == "cloud" else "local",
-        "agent_dir": str(agent_path.resolve()),
-        "agent_name": agent_name,
-        "selected_domains": selected_domains,
-        "seeded_dbs": seeded_dbs,
-        "orchestration": orch_res,
-        "governance": gov_res,
-        "deployment": deploy_out,
-    }
+        emit('\n  -> State saved. Re-run Resume to continue cleanly.')
+        return {'interrupted': True, 'agent_dir': str(agent_path.resolve()) if agent_path is not None else '', 'completed_step': int(state.get('completed_step', 0)) if state else 0}
