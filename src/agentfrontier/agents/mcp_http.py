@@ -100,6 +100,67 @@ class AgentFrontierMCPHandler:
     def _run_query(self, sql: str, source: str = "", max_rows: int = 50, scope: str = "") -> dict[str, Any]:
         return self._get_toolkit(source or None).run_query(sql=sql, max_rows=max_rows, scope=scope)
 
+    def _build_knowledge_graph(self, source: str = "", force: bool = True) -> dict[str, Any]:
+        tk = self._get_toolkit(source or None)
+        kg = self.af.knowledge_graph(tk.connection, build=False)
+        kg.build(force=force)
+        return {
+            "source": tk.connection.id,
+            "datasets": len(kg.schema_catalog),
+            "records": len(kg.records),
+            "lineage_records": len(kg.lineage_records),
+            "tag_records": len(kg.tag_records),
+            "classifications": len(kg.classification_results),
+            "nodes": len(kg.store.nodes()) if callable(getattr(kg.store, "nodes", None)) else 0,
+            "built": True,
+        }
+
+    def _extract_metadata(self, source: str = "", entity: str = "dataset", scope: str = "") -> dict[str, Any]:
+        """Explicit raw metadata extraction call (bypasses Knowledge Graph cache)."""
+        from ..model import Scope
+
+        tk = self._get_toolkit(source or None)
+        sc = Scope.parse(scope) if scope else Scope.root()
+        with self.af.open(tk.connection) as s:
+            if entity == "dataset":
+                recs = s.datasets(sc, None, 200).records
+            else:
+                recs = s.records(entity, sc) if s.supports(entity) else []
+        return {"source": tk.connection.id, "entity": entity, "count": len(recs), "records": [getattr(r, "values", {}) for r in recs], "raw_api": True}
+
+    def _get_lineage(self, source: str = "", dataset: str = "") -> dict[str, Any]:
+        tk = self._get_toolkit(source or None)
+        return self.af.knowledge_graph(tk.connection, build=True).get_lineage(dataset=dataset)
+
+    def _get_lineage_graph(self, source: str = "", dataset: str = "") -> dict[str, Any]:
+        tk = self._get_toolkit(source or None)
+        return self.af.knowledge_graph(tk.connection, build=True).get_lineage_graph(dataset=dataset)
+
+    def _get_classifications(self, source: str = "", dataset: str = "") -> dict[str, Any]:
+        tk = self._get_toolkit(source or None)
+        return self.af.knowledge_graph(tk.connection, build=True).get_classifications(dataset=dataset)
+
+    def _get_labels(self, source: str = "", dataset: str = "") -> dict[str, Any]:
+        tk = self._get_toolkit(source or None)
+        return self.af.knowledge_graph(tk.connection, build=True).get_labels(dataset=dataset)
+
+    def _get_policies(self, source: str = "") -> dict[str, Any]:
+        kg_pols = self.af.knowledge_graph(self._get_toolkit(source or None).connection, build=True).get_policies() if (source or self.toolkits) else {"policies": []}
+        gov_rules = []
+        pdp = (getattr(self.governance, "pdp", None) or getattr(self.governance, "_pdp", None)) if self.governance is not None else None
+        pdp = getattr(pdp, "pdp", None) or getattr(pdp, "inner", None) or pdp
+        if pdp is not None:
+            raw_rules = getattr(pdp, "rules", None) or getattr(pdp, "_rules", None) or []
+            gov_rules = [
+                r if isinstance(r, dict) else {"id": getattr(r, "id", ""), "effect": getattr(r, "effect", ""), "match": getattr(r, "match", {})}
+                for r in raw_rules
+            ]
+        return {"source": kg_pols.get("source", source), "governance_rules": gov_rules, "source_policies": kg_pols.get("policies", [])}
+
+    def _transform_metadata(self, target_format: str, source: str = "", dataset: str = "") -> dict[str, Any]:
+        tk = self._get_toolkit(source or None)
+        return self.af.knowledge_graph(tk.connection, build=True).transform(target_format=target_format, dataset=dataset)
+
     def _build_generalized_tools(self) -> dict[str, AgentTool]:
         sources_hint = ", ".join(self.toolkits.keys())
         return {
@@ -160,16 +221,98 @@ class AgentFrontierMCPHandler:
                     "max_rows": {"type": "integer"},
                 },
             ),
+            "build_knowledge_graph": AgentTool(
+                name="build_knowledge_graph",
+                description=f"Build or refresh the Metadata Knowledge Graph from raw source metadata ({sources_hint}).",
+                fn=self._build_knowledge_graph,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "force": {"type": "boolean"},
+                },
+            ),
+            "extract_metadata": AgentTool(
+                name="extract_metadata",
+                description=f"Raw API call to extract metadata records directly from a data source ({sources_hint}).",
+                fn=self._extract_metadata,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "entity": {"type": "string", "description": "dataset, field, lineage, tag, or policy"},
+                    "scope": {"type": "string"},
+                },
+            ),
+            "get_lineage": AgentTool(
+                name="get_lineage",
+                description=f"Fetch dataset lineage from the Knowledge Graph ({sources_hint}).",
+                fn=self._get_lineage,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "dataset": {"type": "string"},
+                },
+            ),
+            "get_lineage_graph": AgentTool(
+                name="get_lineage_graph",
+                description=f"Return nodes, edges, and Mermaid lineage graph from the Knowledge Graph ({sources_hint}).",
+                fn=self._get_lineage_graph,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "dataset": {"type": "string"},
+                },
+            ),
+            "get_classifications": AgentTool(
+                name="get_classifications",
+                description=f"Classify fields (PII, PCI, PHI, etc.) using Knowledge Graph metadata ({sources_hint}).",
+                fn=self._get_classifications,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "dataset": {"type": "string"},
+                },
+            ),
+            "get_labels": AgentTool(
+                name="get_labels",
+                description=f"Get source tags and inferred sensitivity labels from the Knowledge Graph ({sources_hint}).",
+                fn=self._get_labels,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "dataset": {"type": "string"},
+                },
+            ),
+            "get_policies": AgentTool(
+                name="get_policies",
+                description=f"Return active governance policies and source policies ({sources_hint}).",
+                fn=self._get_policies,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                },
+            ),
+            "transform_metadata": AgentTool(
+                name="transform_metadata",
+                description=f"Transform Knowledge Graph metadata to openlineage, datahub, openmetadata, opa, focus, ocsf, or otel ({sources_hint}).",
+                fn=self._transform_metadata,
+                parameters={
+                    "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
+                    "target_format": {"type": "string", "description": "openlineage|datahub|openmetadata|opa|focus|ocsf|otel"},
+                    "dataset": {"type": "string"},
+                },
+            ),
         }
 
     def tool_definitions(self) -> list[dict[str, Any]]:
+        multi = len(self.toolkits) > 1
         required_map = {
             "list_sources": [],
-            "list_datasets": ["source"] if len(self.toolkits) > 1 else [],
-            "describe_dataset": ["source", "name"] if len(self.toolkits) > 1 else ["name"],
-            "sample_rows": ["source", "name"] if len(self.toolkits) > 1 else ["name"],
-            "generate_sql": ["source", "question"] if len(self.toolkits) > 1 else ["question"],
-            "run_query": ["source", "sql"] if len(self.toolkits) > 1 else ["sql"],
+            "list_datasets": ["source"] if multi else [],
+            "describe_dataset": ["source", "name"] if multi else ["name"],
+            "sample_rows": ["source", "name"] if multi else ["name"],
+            "generate_sql": ["source", "question"] if multi else ["question"],
+            "run_query": ["source", "sql"] if multi else ["sql"],
+            "build_knowledge_graph": ["source"] if multi else [],
+            "extract_metadata": ["source"] if multi else [],
+            "get_lineage": ["source"] if multi else [],
+            "get_lineage_graph": ["source"] if multi else [],
+            "get_classifications": ["source"] if multi else [],
+            "get_labels": ["source"] if multi else [],
+            "get_policies": ["source"] if multi else [],
+            "transform_metadata": ["source", "target_format"] if multi else ["target_format"],
         }
         defs: list[dict[str, Any]] = []
         for t in self.tools.values():

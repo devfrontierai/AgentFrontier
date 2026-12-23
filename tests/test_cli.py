@@ -687,3 +687,75 @@ def test_wizard_ctrl_c_asks_to_exit_and_saves_state(tmp_path):
     saved = json.loads((proj_dir / STATE_FILENAME).read_text(encoding="utf-8"))
     assert saved["completed_step"] == 1
     assert "Exiting gracefully" in buf.getvalue()
+
+
+def test_core_kg_mcp_tools_and_cli_commands(tmp_path, monkeypatch, capsys):
+    import sqlite3
+    from agentfrontier import AgentFrontier, ConnectionConfig
+    from agentfrontier.agents.mcp_http import AgentFrontierMCPHandler
+    from agentfrontier.governance import Governance, RulePDP
+
+    db_path = tmp_path / "core_kg.db"
+    with sqlite3.connect(db_path) as cx:
+        cx.execute("CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, full_name TEXT, email TEXT)")
+        cx.execute("CREATE TABLE loans (loan_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(customer_id), amount REAL)")
+        cx.commit()
+
+    conn = ConnectionConfig.from_json({"id": "local_sql", "type": "sqlite", "properties": {"path": str(db_path)}})
+    af = AgentFrontier.create()
+    gov = Governance(RulePDP({"rules": [{"id": "r1", "effect": "allow", "match": {"action": ["read", "query"]}}]}))
+    handler = AgentFrontierMCPHandler(af, [conn], governance=gov)
+
+    tool_names = {t["name"] for t in handler.tool_definitions()}
+    for expected in ("build_knowledge_graph", "extract_metadata", "get_lineage", "get_lineage_graph", "get_classifications", "get_labels", "get_policies", "transform_metadata"):
+        assert expected in tool_names
+
+    def _call(name, args=None):
+        code, res = handler.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}})
+        assert code == 200
+        return json.loads(res["result"]["content"][0]["text"])
+
+    kg_res = _call("build_knowledge_graph", {"force": True})
+    assert kg_res["built"] is True and kg_res["datasets"] == 2
+
+    # Ensure metadata-dependent MCP tools use Knowledge Graph (zero af.open calls!)
+    orig_open = af.open
+    open_calls = []
+
+    def tracked_open(*a, **kw):
+        open_calls.append(1)
+        return orig_open(*a, **kw)
+
+    monkeypatch.setattr(af, "open", tracked_open)
+    lin = _call("get_lineage")
+    assert lin["from_knowledge_graph"] is True and any(e["source"] == "customers" and e["target"] == "loans" for e in lin["edges"])
+    lg = _call("get_lineage_graph")
+    assert lg["from_knowledge_graph"] is True and "flowchart LR" in lg["mermaid"]
+    cls = _call("get_classifications")
+    assert cls["from_knowledge_graph"] is True and any(c["field"] == "email" for c in cls["classifications"])
+    lbls = _call("get_labels")
+    assert lbls["from_knowledge_graph"] is True and len(lbls["labels"]) >= 1
+    pols = _call("get_policies")
+    assert len(pols["governance_rules"]) == 1
+    tr = _call("transform_metadata", {"target_format": "datahub"})
+    assert tr["from_knowledge_graph"] is True and tr["count"] >= 1
+    assert len(open_calls) == 0  # KG served all of them without raw DB calls!
+
+    # Explicit raw metadata call DOES invoke af.open
+    raw = _call("extract_metadata", {"entity": "dataset"})
+    assert raw["raw_api"] is True and raw["count"] == 2 and len(open_calls) == 1
+
+    # Verify CLI commands work against connection.json
+    conn_file = tmp_path / "conn.json"
+    conn_file.write_text(json.dumps({"id": "local_sql", "type": "sqlite", "properties": {"path": str(db_path)}}), encoding="utf-8")
+    for cli_args in (
+        ["kg-build", str(conn_file)],
+        ["lineage", str(conn_file), "--graph"],
+        ["classify", str(conn_file)],
+        ["labels", str(conn_file)],
+        ["policies", str(conn_file)],
+        ["transform", str(conn_file), "--format", "datahub"],
+    ):
+        assert main(cli_args) == 0
+        out_txt = capsys.readouterr().out
+        assert json.loads(out_txt) is not None

@@ -385,7 +385,9 @@ def test_knowledge_graph_nl2sql_and_governed_session_sql(tmp_path: Path) -> None
 
     mcp = AgentFrontierMCPHandler(af, [conn])
     assert set(mcp.tools.keys()) == {
-        "list_sources", "list_datasets", "describe_dataset", "sample_rows", "generate_sql", "run_query"
+        "list_sources", "list_datasets", "describe_dataset", "sample_rows", "generate_sql", "run_query",
+        "build_knowledge_graph", "extract_metadata", "get_lineage", "get_lineage_graph",
+        "get_classifications", "get_labels", "get_policies", "transform_metadata",
     }
     _, src_res = mcp.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_sources", "arguments": {}}})
     assert "hosp" in src_res["result"]["content"][0]["text"]

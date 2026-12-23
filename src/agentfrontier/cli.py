@@ -224,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
             return _status_cmd(opts)
         if cmd == "docs":
             return _docs_cmd(opts)
+        if cmd in ("kg-build", "lineage", "classify", "labels", "policies", "transform"):
+            return _kg_core_cmd(af, cmd, positional, opts)
         if cmd == "wizard":
             from .agents.wizard import run_agent_wizard
 
@@ -810,6 +812,55 @@ def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
     return 0
 
 
+def _kg_core_cmd(af: AgentFrontier, cmd: str, positional: list[str], opts: dict[str, list[str]]) -> int:
+    if cmd == "policies":
+        pol_path = _opt(opts, "policy")
+        agent_dir = _opt(opts, "dir")
+        if not pol_path and agent_dir:
+            cand = Path(agent_dir) / "policy.json"
+            if cand.exists():
+                pol_path = str(cand)
+        if pol_path:
+            from .governance.policy import load_document
+
+            doc = load_document(pol_path)
+            _print({"policy_file": pol_path, "rules": doc.get("rules", doc) if isinstance(doc, dict) else doc})
+            return 0
+        if not positional:
+            raise _Usage("policies requires --policy <file>, --dir <agent_dir>, or <connection_or_config.json>")
+
+    if not positional:
+        raise _Usage(f"{cmd} requires <connection.json> or <agent_dir>")
+    target = positional[0]
+    tpath = Path(target)
+    cfg_file = (tpath / "config.json") if tpath.is_dir() else tpath
+    import json as _json
+    raw = _json.loads(cfg_file.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and "data_sources" in raw:
+        conns = [ConnectionConfig.from_json(c) for c in raw["data_sources"]]
+    else:
+        conns = [ConnectionConfig.from_json(raw)]
+    src_id = _opt(opts, "source")
+    conn = next((c for c in conns if not src_id or c.id == src_id), conns[0])
+    kg = af.knowledge_graph(conn, build=True)
+    ds = _opt(opts, "dataset") or ""
+    if cmd == "kg-build":
+        kg.build(force="force" in opts)
+        _print({"source": conn.id, "datasets": len(kg.schema_catalog), "records": len(kg.records), "classifications": len(kg.classification_results)})
+    elif cmd == "lineage":
+        _print(kg.get_lineage_graph(dataset=ds) if "graph" in opts else kg.get_lineage(dataset=ds))
+    elif cmd == "classify":
+        _print(kg.get_classifications(dataset=ds))
+    elif cmd == "labels":
+        _print(kg.get_labels(dataset=ds))
+    elif cmd == "policies":
+        _print(kg.get_policies())
+    elif cmd == "transform":
+        fmt = _opt(opts, "format") or "openlineage"
+        _print(kg.transform(fmt, dataset=ds))
+    return 0
+
+
 def _stop_cmd(opts: dict[str, list[str]]) -> int:
     from .agents.local_mcp import stop_local_mcp
 
@@ -876,6 +927,55 @@ def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
         foreground="foreground" in opts,
     )
     _print(res)
+    return 0
+
+
+def _kg_core_cmd(af: AgentFrontier, cmd: str, positional: list[str], opts: dict[str, list[str]]) -> int:
+    if cmd == "policies":
+        pol_path = _opt(opts, "policy")
+        agent_dir = _opt(opts, "dir")
+        if not pol_path and agent_dir:
+            cand = Path(agent_dir) / "policy.json"
+            if cand.exists():
+                pol_path = str(cand)
+        if pol_path:
+            from .governance.policy import load_document
+
+            doc = load_document(pol_path)
+            _print({"policy_file": pol_path, "rules": doc.get("rules", doc) if isinstance(doc, dict) else doc})
+            return 0
+        if not positional:
+            raise _Usage("policies requires --policy <file>, --dir <agent_dir>, or <connection_or_config.json>")
+
+    if not positional:
+        raise _Usage(f"{cmd} requires <connection.json> or <agent_dir>")
+    target = positional[0]
+    tpath = Path(target)
+    cfg_file = (tpath / "config.json") if tpath.is_dir() else tpath
+    import json as _json
+    raw = _json.loads(cfg_file.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and "data_sources" in raw:
+        conns = [ConnectionConfig.from_json(c) for c in raw["data_sources"]]
+    else:
+        conns = [ConnectionConfig.from_json(raw)]
+    src_id = _opt(opts, "source")
+    conn = next((c for c in conns if not src_id or c.id == src_id), conns[0])
+    kg = af.knowledge_graph(conn, build=True)
+    ds = _opt(opts, "dataset") or ""
+    if cmd == "kg-build":
+        kg.build(force="force" in opts)
+        _print({"source": conn.id, "datasets": len(kg.schema_catalog), "records": len(kg.records), "classifications": len(kg.classification_results)})
+    elif cmd == "lineage":
+        _print(kg.get_lineage_graph(dataset=ds) if "graph" in opts else kg.get_lineage(dataset=ds))
+    elif cmd == "classify":
+        _print(kg.get_classifications(dataset=ds))
+    elif cmd == "labels":
+        _print(kg.get_labels(dataset=ds))
+    elif cmd == "policies":
+        _print(kg.get_policies())
+    elif cmd == "transform":
+        fmt = _opt(opts, "format") or "openlineage"
+        _print(kg.transform(fmt, dataset=ds))
     return 0
 
 
@@ -969,6 +1069,55 @@ def _start_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
         foreground="foreground" in opts,
     )
     _print(res)
+    return 0
+
+
+def _kg_core_cmd(af: AgentFrontier, cmd: str, positional: list[str], opts: dict[str, list[str]]) -> int:
+    if cmd == "policies":
+        pol_path = _opt(opts, "policy")
+        agent_dir = _opt(opts, "dir")
+        if not pol_path and agent_dir:
+            cand = Path(agent_dir) / "policy.json"
+            if cand.exists():
+                pol_path = str(cand)
+        if pol_path:
+            from .governance.policy import load_document
+
+            doc = load_document(pol_path)
+            _print({"policy_file": pol_path, "rules": doc.get("rules", doc) if isinstance(doc, dict) else doc})
+            return 0
+        if not positional:
+            raise _Usage("policies requires --policy <file>, --dir <agent_dir>, or <connection_or_config.json>")
+
+    if not positional:
+        raise _Usage(f"{cmd} requires <connection.json> or <agent_dir>")
+    target = positional[0]
+    tpath = Path(target)
+    cfg_file = (tpath / "config.json") if tpath.is_dir() else tpath
+    import json as _json
+    raw = _json.loads(cfg_file.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and "data_sources" in raw:
+        conns = [ConnectionConfig.from_json(c) for c in raw["data_sources"]]
+    else:
+        conns = [ConnectionConfig.from_json(raw)]
+    src_id = _opt(opts, "source")
+    conn = next((c for c in conns if not src_id or c.id == src_id), conns[0])
+    kg = af.knowledge_graph(conn, build=True)
+    ds = _opt(opts, "dataset") or ""
+    if cmd == "kg-build":
+        kg.build(force="force" in opts)
+        _print({"source": conn.id, "datasets": len(kg.schema_catalog), "records": len(kg.records), "classifications": len(kg.classification_results)})
+    elif cmd == "lineage":
+        _print(kg.get_lineage_graph(dataset=ds) if "graph" in opts else kg.get_lineage(dataset=ds))
+    elif cmd == "classify":
+        _print(kg.get_classifications(dataset=ds))
+    elif cmd == "labels":
+        _print(kg.get_labels(dataset=ds))
+    elif cmd == "policies":
+        _print(kg.get_policies())
+    elif cmd == "transform":
+        fmt = _opt(opts, "format") or "openlineage"
+        _print(kg.transform(fmt, dataset=ds))
     return 0
 
 

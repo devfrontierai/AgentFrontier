@@ -64,12 +64,24 @@ class MetadataKnowledgeGraph:
         self.connection = connection
         self.store = graph_store or getattr(af, "graph_store", None) or MemoryGraphStore()
         self.schema_catalog: dict[str, dict[str, Any]] = {}
+        self.records: list[Any] = []
+        self.lineage_records: list[Any] = []
+        self.tag_records: list[Any] = []
+        self.policy_records: list[Any] = []
+        self.classification_results: list[dict[str, Any]] = []
         self._built = False
 
     def build(self, force: bool = False) -> None:
         if self._built and not force:
             return
+        from ..governance.classify import RuleClassifier
+
         self.schema_catalog = {}
+        self.records = []
+        self.lineage_records = []
+        self.tag_records = []
+        self.policy_records = []
+        self.classification_results = []
         builder = GraphBuilder(self.store, ["asset"], levels=self._levels())
         with self.af.open(self.connection) as s:
             for scope in self._leaf_scopes(s, Scope.root()):
@@ -77,12 +89,15 @@ class MetadataKnowledgeGraph:
                 while True:
                     page = s.datasets(scope, cursor, 500)
                     builder.add(page.records)
+                    self.records.extend(page.records)
                     ds_names = [d.string("name") for d in page.records if d.string("name")]
                     if ds_names:
                         fields = s.records("field", scope, ds_names)
                         builder.add(fields)
+                        self.records.extend(fields)
                         constraints = s.records("constraint", scope, ds_names) if s.supports("constraint") else []
                         builder.add(constraints)
+                        self.records.extend(constraints)
                         for dname in ds_names:
                             cols = [
                                 {
@@ -109,7 +124,153 @@ class MetadataKnowledgeGraph:
                     cursor = page.next_cursor
                     if cursor is None:
                         break
+                if s.supports("lineage"):
+                    try:
+                        lin = s.records("lineage", scope)
+                        builder.add(lin)
+                        self.lineage_records.extend(lin)
+                        self.records.extend(lin)
+                    except Exception:
+                        pass
+                if s.supports("tag"):
+                    try:
+                        tags = s.records("tag", scope)
+                        builder.add(tags)
+                        self.tag_records.extend(tags)
+                        self.records.extend(tags)
+                    except Exception:
+                        pass
+                if s.supports("policy"):
+                    try:
+                        pols = s.records("policy", scope)
+                        builder.add(pols)
+                        self.policy_records.extend(pols)
+                        self.records.extend(pols)
+                    except Exception:
+                        pass
+
+        # Pre-compute classifications over KG schema catalog (no live DB calls)
+        classifier = RuleClassifier.builtin()
+        for dname, info in self.schema_catalog.items():
+            for col in info["columns"]:
+                cname = col.get("name") or ""
+                hits = classifier.classify(cname, None, [])
+                if hits:
+                    self.classification_results.append({
+                        "dataset": dname,
+                        "field": cname,
+                        "labels": [h.label for h in hits],
+                        "rules": [h.rule for h in hits],
+                    })
         self._built = True
+
+    def get_lineage(self, dataset: str = "") -> dict[str, Any]:
+        """Return lineage edges/records strictly from the built Knowledge Graph."""
+        self.build()
+        edges: list[dict[str, Any]] = []
+        for rec in self.lineage_records:
+            v = getattr(rec, "values", {}) or {}
+            src_ds = str(v.get("sourceDataset") or v.get("upstream") or "")
+            tgt_ds = str(v.get("targetDataset") or v.get("downstream") or v.get("dataset") or "")
+            if dataset and dataset.lower() not in src_ds.lower() and dataset.lower() not in tgt_ds.lower():
+                continue
+            edges.append({"source": src_ds, "target": tgt_ds, "type": str(v.get("lineageType") or "dataflow"), "origin": "source_lineage"})
+        # Derive structural FK lineage from KG constraints when explicit lineage is absent
+        for dname, info in self.schema_catalog.items():
+            for fk in info.get("constraints") or []:
+                ref_ds = str(fk.get("refDataset") or "")
+                if not ref_ds:
+                    continue
+                if dataset and dataset.lower() not in dname.lower() and dataset.lower() not in ref_ds.lower():
+                    continue
+                edges.append({
+                    "source": ref_ds,
+                    "target": dname,
+                    "type": "foreign_key",
+                    "columns": fk.get("columns") or [],
+                    "ref_columns": fk.get("refColumns") or [],
+                    "origin": "kg_constraint",
+                })
+        return {"source": self.connection.id, "dataset": dataset or "*", "edges": edges, "from_knowledge_graph": True}
+
+    def get_lineage_graph(self, dataset: str = "") -> dict[str, Any]:
+        """Return a node/edge lineage graph + Mermaid diagram from the Knowledge Graph."""
+        lin = self.get_lineage(dataset=dataset)
+        nodes_set: set[str] = set()
+        for e in lin["edges"]:
+            if e.get("source"):
+                nodes_set.add(e["source"])
+            if e.get("target"):
+                nodes_set.add(e["target"])
+        if not nodes_set:
+            for dname in self.schema_catalog:
+                if not dataset or dataset.lower() in dname.lower():
+                    nodes_set.add(dname)
+        nodes = [{"id": n, "type": "dataset"} for n in sorted(nodes_set)]
+        mermaid_lines = ["flowchart LR"] + [f"  {e['source']} -->|{e['type']}| {e['target']}" for e in lin["edges"] if e.get("source") and e.get("target")]
+        return {
+            "source": self.connection.id,
+            "nodes": nodes,
+            "edges": lin["edges"],
+            "mermaid": "\n".join(mermaid_lines),
+            "from_knowledge_graph": True,
+        }
+
+    def get_classifications(self, dataset: str = "") -> dict[str, Any]:
+        """Return field classifications computed from Knowledge Graph metadata."""
+        self.build()
+        items = [
+            c for c in self.classification_results
+            if not dataset or dataset.lower() in str(c.get("dataset", "")).lower()
+        ]
+        return {"source": self.connection.id, "dataset": dataset or "*", "classifications": items, "from_knowledge_graph": True}
+
+    def get_labels(self, dataset: str = "") -> dict[str, Any]:
+        """Return source tags and inferred sensitivity labels from the Knowledge Graph."""
+        self.build()
+        labels: list[dict[str, Any]] = []
+        for rec in self.tag_records:
+            v = getattr(rec, "values", {}) or {}
+            ds = str(v.get("dataset") or v.get("target") or "")
+            if dataset and dataset.lower() not in ds.lower():
+                continue
+            labels.append({"dataset": ds, "field": str(v.get("field") or ""), "label": str(v.get("name") or v.get("value") or ""), "origin": "source_tag"})
+        for cls in self.classification_results:
+            if dataset and dataset.lower() not in str(cls.get("dataset", "")).lower():
+                continue
+            for lbl in cls.get("labels") or []:
+                labels.append({"dataset": cls["dataset"], "field": cls["field"], "label": lbl, "origin": "kg_classifier"})
+        return {"source": self.connection.id, "dataset": dataset or "*", "labels": labels, "from_knowledge_graph": True}
+
+    def get_policies(self) -> dict[str, Any]:
+        """Return policy records indexed in the Knowledge Graph."""
+        self.build()
+        pols = [getattr(r, "values", {}) for r in self.policy_records]
+        return {"source": self.connection.id, "policies": pols, "from_knowledge_graph": True}
+
+    def transform(self, target_format: str, dataset: str = "") -> dict[str, Any]:
+        """Transform Knowledge Graph records into OpenLineage, DataHub, OpenMetadata, OPA, FOCUS, OCSF, or OTel."""
+        from ..translators import TranslationContext, translate
+
+        self.build()
+        recs = self.records
+        if dataset:
+            filtered = []
+            for r in recs:
+                v = getattr(r, "values", {}) or {}
+                name_match = str(v.get("name") or v.get("dataset") or "")
+                if dataset.lower() in name_match.lower():
+                    filtered.append(r)
+            recs = filtered
+        ctx = TranslationContext(source=self.connection.id, definition=self.connection.type)
+        docs = translate(target_format, recs, ctx)
+        return {
+            "source": self.connection.id,
+            "format": target_format,
+            "count": len(docs),
+            "documents": docs,
+            "from_knowledge_graph": True,
+        }
 
     def list_datasets(self, filter: str = "") -> list[dict[str, Any]]:
         self.build()
