@@ -421,8 +421,13 @@ def run_agent_wizard(
                     "  - All database, AI model, MCP, and web app steps will run strictly locally."
                 )
             else:
-                cloud_raw = _ask("Which cloud? (azure|aws|gcp)", "azure", input_fn=input_fn)
-                cloud = normalize_cloud(cloud_raw)
+                while True:
+                    cloud_raw = _ask("Which cloud? (azure|gcp) [AWS coming soon]", "azure", input_fn=input_fn)
+                    if cloud_raw.strip().lower() == "aws":
+                        emit("  [Note] AWS Bedrock support is coming soon (not supported in this version). Please choose 'azure' or 'gcp'.")
+                        continue
+                    cloud = normalize_cloud(cloud_raw)
+                    break
                 c_def = CLOUD_DEFAULTS[cloud]
                 platform = c_def["platform"]
                 region = _ask(f"{cloud.upper()} Region / Location", c_def["region"], input_fn=input_fn)

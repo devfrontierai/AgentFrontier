@@ -5,6 +5,14 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+## 0.6.3 (2026-12-23): Knowledge-Graph Core MCP Tools/CLI, Entra ID Foundry Auth & Clean Packaging
+
+Implements **spec-v1.11.0**.
+
+* **Knowledge-Graph Core MCP Tools & CLI Commands:** Added `build_knowledge_graph`, `extract_metadata`, `get_lineage`, `get_lineage_graph`, `get_classifications`, `get_labels`, `get_policies`, and `transform_metadata` (`openlineage`, `datahub`, `openmetadata`, `opa`, `focus`, `ocsf`, `otel`), plus CLI commands `kg-build`, `lineage`, `classify`, `labels`, `policies`, and `transform` (all metadata-dependent calls read from the Knowledge Graph).
+* **Microsoft Foundry Entra ID Auth & Azure Provisioning:** Added `ProjectManagedIdentity` Foundry Project Connections, `Standard_B1ms` free-tier region discovery, RBAC Key Vault role assignment, auto-provisioned Storage Account, `az rest --method PUT` Container App deployment, strict dependency-ordered cleanup, and live progress heartbeats.
+* **Wizard UX & Packaging:** Added Ctrl+C graceful exit confirmation + state preservation, Step 1->2->3 recreation on resume after cleanup, removed AWS option from `create_any_agent` wizard (marked AWS Bedrock as Coming Soon in docs/PDF), and excluded video/temp files from packaging.
+
 ## 0.6.2 (2026-12-22): Google Cloud Playbook + Cloud Run MCP, Resume/Cleanup & Updated Docs
 
 Implements **spec-v1.11.0**.

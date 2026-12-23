@@ -319,11 +319,11 @@
     <div class="main-wrap">
       <header class="hero">
         <div class="hero-inner">
-          <span class="hero-badge">DevFrontierAI™ &bull; AgentFrontier™ v0.6.1</span>
+          <span class="hero-badge">DevFrontierAI™ &bull; AgentFrontier™ v0.6.3</span>
           <h1>AgentFrontier™ SDK, CLI &amp; Governed Multi-Cloud Agent Framework</h1>
           <p>
             One governed data-access engine, Metadata Knowledge Graph NL2SQL, Hybrid Semantic Cache, and multi-cloud Agent Orchestration Framework
-            for <strong>Microsoft Foundry</strong>, <strong>AWS Bedrock</strong>, <strong>Google Cloud Vertex AI</strong>, <strong>Claude Desktop</strong>, and <strong>Antigravity (AGY)</strong>.
+            for <strong>Microsoft Foundry</strong>, <strong>Google Cloud Vertex AI</strong>, <strong>Claude Desktop</strong>, and <strong>Antigravity (AGY)</strong> (with <strong>AWS Bedrock</strong> coming soon).
           </p>
         </div>
       </header>
@@ -473,16 +473,16 @@
             </div>
           </div>
           <p>
-            After downloading <code>agentfrontier-0.6.2-py3-none-any.whl</code> or <code>agentfrontier-0.6.2.tar.gz</code> (or cloning from GitHub), uninstall any prior version first for a clean upgrade:
+            After downloading <code>agentfrontier-0.6.3-py3-none-any.whl</code> or <code>agentfrontier-0.6.3.tar.gz</code> (or cloning from GitHub), uninstall any prior version first for a clean upgrade:
           </p>
           <div class="code-wrap"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code># 1. Uninstall any previous version first (recommended for clean upgrade)
 pip uninstall -y agentfrontier
 
 # 2. Install or upgrade from the downloaded binary wheel (.whl) with Local MCP + PostgreSQL support
-pip install --upgrade --no-cache-dir "agentfrontier-0.6.2-py3-none-any.whl[mcp,postgres]"
+pip install --upgrade --no-cache-dir "agentfrontier-0.6.3-py3-none-any.whl[mcp,postgres]"
 
 # Or install/upgrade from the source tarball (.tar.gz)
-pip install --upgrade --no-cache-dir "agentfrontier-0.6.2.tar.gz[mcp,postgres]"
+pip install --upgrade --no-cache-dir "agentfrontier-0.6.3.tar.gz[mcp,postgres]"
 
 # 3. Verify version &amp; open this complete HTML documentation in your browser anytime:
 agentfrontier --version
@@ -666,7 +666,7 @@ agentfrontier docs --open</code></pre></div>
   NOTE: Values in [example: ...] are samples — use your own env.
 === Environment &amp; Target Platform (asked once for entire flow) ===
 Where will you run &amp; deploy? (local|cloud) [example: cloud]: cloud
-Which cloud? (azure|aws|gcp) [example: azure]: azure
+Which cloud? (azure|gcp) [AWS coming soon] [example: azure]: azure
 AZURE Region / Location [example: eastus2]: eastus2
 Azure Resource Group [example: devfrontierai]: devfrontierai
 
@@ -784,9 +784,9 @@ sampleagents\create_any_agent.bat      # or ./sampleagents/create_any_agent.sh
               </tr>
               <tr>
                 <td><strong>AWS Bedrock</strong> (AWS Agent SDK)</td>
-                <td><code>aws_bedrock</code> / <code>aws_agent_sdk</code></td>
-                <td><code>aws_agent_sdk.manifest.json</code> (<code>bedrock-agent</code> + OpenAPI MCP Bridge + Secrets Manager ARN) + 1-to-1 MCP bundle</td>
-                <td><code>agentfrontier deploy &lt;dir&gt; --platform aws_bedrock --endpoint https://bedrock-agent.us-east-1.amazonaws.com</code></td>
+                <td><code>aws_bedrock</code> / <em>Coming Soon</em></td>
+                <td><strong>Coming Soon</strong> — not supported in AgentFrontier v0.6.3 (scheduled for a future release)</td>
+                <td><em>Coming Soon</em></td>
               </tr>
               <tr>
                 <td><strong>Google Cloud Vertex AI</strong> (Conversational Agents / ADK)</td>
@@ -849,6 +849,12 @@ agentfrontier stop</code></pre></div>
               <tr><td><code>sample_rows</code></td><td><code>{"source": "...", "dataset": "...", "limit": 5}</code></td><td>Returns governed sample rows with masking enforced.</td></tr>
               <tr><td><code>generate_sql</code></td><td><code>{"source": "...", "question": "...", "limit": 100}</code></td><td>KG context + Hybrid Semantic Cache + LLM + <code>GovernedSessionSQL</code> policy rewrite.</td></tr>
               <tr><td><code>run_query</code></td><td><code>{"source": "...", "sql": "..."}</code></td><td>Executes read-only governed SQL and returns masked rows + timing/token diagnostics.</td></tr>
+              <tr><td><code>build_knowledge_graph</code></td><td><code>{"source": "...", "force": true}</code></td><td>Builds/refreshes Metadata Knowledge Graph from raw source metadata.</td></tr>
+              <tr><td><code>extract_metadata</code></td><td><code>{"source": "...", "entity": "dataset"}</code></td><td>Raw API call extracting canonical metadata records directly from the source.</td></tr>
+              <tr><td><code>get_lineage</code> / <code>get_lineage_graph</code></td><td><code>{"source": "...", "dataset": "..."}</code></td><td>Returns lineage edges, nodes, and Mermaid diagram strictly from the Knowledge Graph.</td></tr>
+              <tr><td><code>get_classifications</code> / <code>get_labels</code></td><td><code>{"source": "...", "dataset": "..."}</code></td><td>Returns PII/PCI/PHI classifications and tags/labels from the Knowledge Graph.</td></tr>
+              <tr><td><code>get_policies</code></td><td><code>{"source": "..."}</code></td><td>Returns active governance policy rules and source policy records.</td></tr>
+              <tr><td><code>transform_metadata</code></td><td><code>{"target_format": "datahub", ...}</code></td><td>Transforms KG metadata to <code>openlineage</code>, <code>datahub</code>, <code>openmetadata</code>, <code>opa</code>, <code>focus</code>, <code>ocsf</code>, or <code>otel</code>.</td></tr>
             </tbody>
           </table>
         </section>
