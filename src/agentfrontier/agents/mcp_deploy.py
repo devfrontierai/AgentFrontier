@@ -657,8 +657,28 @@ def delete_dedicated_mcp_container_app(
         except Exception:
             prov_meta = {}
 
-    sa = str(prov_meta.get("storage_account") or "").strip()
-    if sa:
+    sa_list = [str(prov_meta.get("storage_account") or "").strip()] if prov_meta.get("storage_account") else []
+    acr_list = list(prov_meta.get("container_registries") or [])
+    law_list = list(prov_meta.get("log_analytics_workspaces") or [])
+
+    # Fallback discovery for older deployments without .af_provisioned.json when no other Container Apps remain
+    rem_apps_proc = subprocess.run(
+        [az_bin, "containerapp", "list", "-g", resource_group, "--query", "[].name", "-o", "tsv"],
+        capture_output=True, text=True, check=False,
+    )
+    remaining_apps = [ln.strip() for ln in (rem_apps_proc.stdout or "").splitlines() if ln.strip()]
+    if not remaining_apps:
+        if not sa_list:
+            sa_p = subprocess.run([az_bin, "storage", "account", "list", "-g", resource_group, "--query", "[?starts_with(name, 'afmcp')].name", "-o", "tsv"], capture_output=True, text=True, check=False)
+            sa_list = [ln.strip() for ln in (sa_p.stdout or "").splitlines() if ln.strip()]
+        if not acr_list:
+            acr_p = subprocess.run([az_bin, "acr", "list", "-g", resource_group, "--query", "[?starts_with(name, 'ca') && ends_with(name, 'acr')].name", "-o", "tsv"], capture_output=True, text=True, check=False)
+            acr_list = [ln.strip() for ln in (acr_p.stdout or "").splitlines() if ln.strip()]
+        if not law_list:
+            law_p = subprocess.run([az_bin, "monitor", "log-analytics", "workspace", "list", "-g", resource_group, "--query", "[?starts_with(name, 'workspace-')].name", "-o", "tsv"], capture_output=True, text=True, check=False)
+            law_list = [ln.strip() for ln in (law_p.stdout or "").splitlines() if ln.strip()]
+
+    for sa in sa_list:
         log(f"  -> Cleaning up implicitly provisioned Storage Account '{sa}'...")
         _run_with_heartbeat(
             [az_bin, "storage", "account", "delete", "--name", sa, "--resource-group", resource_group, "--yes"],
@@ -668,7 +688,7 @@ def delete_dedicated_mcp_container_app(
         )
         cleaned_helpers.append(f"storage:{sa}")
 
-    for acr in prov_meta.get("container_registries") or []:
+    for acr in acr_list:
         log(f"  -> Cleaning up implicitly provisioned Container Registry '{acr}'...")
         _run_with_heartbeat(
             [az_bin, "acr", "delete", "--name", acr, "--resource-group", resource_group, "--yes"],
@@ -687,7 +707,7 @@ def delete_dedicated_mcp_container_app(
     if env_del.returncode == 0:
         cleaned_helpers.append(f"containerapp_env:{env_name}")
 
-    for law in prov_meta.get("log_analytics_workspaces") or []:
+    for law in law_list:
         log(f"  -> Cleaning up implicitly provisioned Log Analytics Workspace '{law}'...")
         subprocess.run(
             [az_bin, "monitor", "log-analytics", "workspace", "delete", "--workspace-name", law, "--resource-group", resource_group, "--force", "true", "--yes", "--no-wait"],
