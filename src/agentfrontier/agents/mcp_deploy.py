@@ -12,9 +12,12 @@ import base64
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tarfile
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -194,8 +197,32 @@ def _deploy_via_blob_bundle(
         capture_output=True, text=True, check=True,
     )
     sa_name = (sa_proc.stdout or "").strip()
+    created_sa = ""
     if not sa_name:
-        raise RuntimeError(f"No Azure Storage Account found in resource group '{resource_group}' for bundle upload.")
+        loc_proc = subprocess.run(
+            [az_bin, "group", "show", "-n", resource_group, "--query", "location", "-o", "tsv"],
+            capture_output=True, text=True,
+        )
+        sa_loc = (loc_proc.stdout or "").strip() or "eastus2"
+        sa_name = f"afmcp{secrets.token_hex(6)}"[:24]
+        subprocess.run(
+            [
+                az_bin, "storage", "account", "create",
+                "--name", sa_name,
+                "--resource-group", resource_group,
+                "--location", sa_loc,
+                "--sku", "Standard_LRS",
+                "--kind", "StorageV2",
+                "--allow-blob-public-access", "false",
+            ],
+            capture_output=True, text=True, check=True,
+        )
+        created_sa = sa_name
+    if created_sa:
+        prov_meta_file = bundle.parent / ".af_provisioned.json"
+        existing_meta = json.loads(prov_meta_file.read_text(encoding="utf-8")) if prov_meta_file.exists() else {}
+        existing_meta["storage_account"] = created_sa
+        prov_meta_file.write_text(json.dumps(existing_meta, indent=2), encoding="utf-8")
 
     # 2. Package bundle as .tar.gz
     tgz_path = bundle.parent / f"{app_name}.tar.gz"
@@ -270,53 +297,55 @@ def _deploy_via_blob_bundle(
         "os.execvp('uvicorn',['uvicorn','main:app','--host','0.0.0.0','--port','8000'])"
     )
     all_env = [f"BUNDLE_URL_B64={bundle_url_b64}", *env_args]
-    env_yaml_lines = []
-    for item in all_env:
-        k, v = item.split("=", 1)
-        env_yaml_lines.append(f"          - name: {json.dumps(k)}\n            value: {json.dumps(v)}")
+    env_objs = [{"name": k, "value": v} for k, v in (item.split("=", 1) for item in all_env)]
 
-    yaml_text = "\n".join([
-        f"location: {json.dumps(location)}",
-        "identity:",
-        "  type: SystemAssigned",
-        "properties:",
-        f"  managedEnvironmentId: {json.dumps(env_id)}",
-        "  configuration:",
-        "    ingress:",
-        "      external: true",
-        "      targetPort: 8000",
-        "  template:",
-        "    scale:",
-        "      minReplicas: 1",
-        "      maxReplicas: 1",
-        "    containers:",
-        f"      - name: {json.dumps(app_name)}",
-        "        image: \"python:3.12-slim\"",
-        "        command:",
-        "          - \"python\"",
-        "          - \"-c\"",
-        f"          - {json.dumps(startup_py)}",
-        "        env:",
-        *env_yaml_lines,
-        "",
-    ])
-    yaml_path = bundle.parent / f"{app_name}.yaml"
-    yaml_path.write_text(yaml_text, encoding="utf-8")
+    arm_payload = {
+        "location": location,
+        "identity": {"type": "SystemAssigned"},
+        "properties": {
+            "managedEnvironmentId": env_id,
+            "configuration": {
+                "ingress": {"external": True, "targetPort": 8000},
+            },
+            "template": {
+                "scale": {"minReplicas": 1, "maxReplicas": 1},
+                "containers": [{
+                    "name": app_name,
+                    "image": "python:3.12-slim",
+                    "resources": {"cpu": 0.5, "memory": "1.0Gi"},
+                    "command": ["python", "-c", startup_py],
+                    "env": env_objs,
+                }],
+            },
+        },
+    }
+    arm_json_path = bundle.parent / f"{app_name}.arm.json"
+    arm_json_path.write_text(json.dumps(arm_payload, indent=2), encoding="utf-8")
 
-    exists_proc = subprocess.run(
-        [az_bin, "containerapp", "show", "-n", app_name, "-g", resource_group, "--query", "name", "-o", "tsv"],
-        capture_output=True, text=True, check=False,
+    sub_id = env_id.split("/subscriptions/")[1].split("/")[0]
+    arm_url = (
+        f"https://management.azure.com/subscriptions/{sub_id}/resourceGroups/{resource_group}"
+        f"/providers/Microsoft.App/containerApps/{app_name}?api-version=2024-03-01"
     )
-    if exists_proc.returncode == 0 and (exists_proc.stdout or "").strip():
-        subprocess.run(
-            [az_bin, "containerapp", "update", "--name", app_name, "--resource-group", resource_group, "--yaml", str(yaml_path)],
-            check=True,
+    subprocess.run(
+        [az_bin, "rest", "--method", "PUT", "--url", arm_url, "--body", f"@{arm_json_path}"],
+        capture_output=True, text=True, check=True,
+    )
+    import time as _time
+    for _ in range(18):
+        st_proc = subprocess.run(
+            [
+                az_bin, "containerapp", "show", "-n", app_name, "-g", resource_group,
+                "--query", "{state:properties.provisioningState,fqdn:properties.configuration.ingress.fqdn}",
+                "-o", "json",
+            ],
+            capture_output=True, text=True, check=False,
         )
-    else:
-        subprocess.run(
-            [az_bin, "containerapp", "create", "--name", app_name, "--resource-group", resource_group, "--yaml", str(yaml_path)],
-            check=True,
-        )
+        if st_proc.returncode == 0 and st_proc.stdout.strip():
+            st = json.loads(st_proc.stdout)
+            if st.get("fqdn") or st.get("state") in ("Succeeded", "Failed"):
+                break
+        _time.sleep(5)
 
     # 5. Grant Key Vault Secrets User to the Container App Managed Identity if keyvault_url is set
     if keyvault_url:
@@ -362,17 +391,9 @@ def _ensure_foundry_mcp_connection(
     if not account_name or not project_name:
         return ""
 
-    # Resolve mcp-api-key from Key Vault (fallback to env or deterministic project key)
+    # Prefer Entra ID ProjectManagedIdentity for Foundry -> MCP authentication;
+    # fall back to CustomKeys only if an explicit MCP_API_KEY_VALUE is configured.
     api_key = os.environ.get("MCP_API_KEY_VALUE", "")
-    if not api_key and keyvault_url:
-        kv_name = keyvault_url.replace("https://", "").split(".")[0].strip("/")
-        kv_proc = subprocess.run(
-            [az_bin, "keyvault", "secret", "show", "--vault-name", kv_name, "--name", "mcp-api-key", "--query", "value", "-o", "tsv"],
-            capture_output=True, text=True, check=False,
-        )
-        api_key = (kv_proc.stdout or "").strip()
-    if not api_key:
-        return ""
 
     sub_proc = subprocess.run(
         [az_bin, "account", "show", "--query", "id", "-o", "tsv"],
@@ -388,8 +409,8 @@ def _ensure_foundry_mcp_connection(
         f"/providers/Microsoft.CognitiveServices/accounts/{account_name}"
         f"/projects/{project_name}/connections/{conn_name}?api-version=2025-04-01-preview"
     )
-    body = {
-        "properties": {
+    if api_key:
+        props: dict[str, Any] = {
             "authType": "CustomKeys",
             "category": "RemoteTool",
             "credentials": {"keys": {"x-api-key": api_key}},
@@ -397,7 +418,16 @@ def _ensure_foundry_mcp_connection(
             "metadata": {"type": "custom_MCP"},
             "target": mcp_server_url,
         }
-    }
+    else:
+        props = {
+            "authType": "ProjectManagedIdentity",
+            "audience": os.environ.get("ENTRA_AUDIENCE", "https://ai.azure.com"),
+            "category": "RemoteTool",
+            "isSharedToAll": True,
+            "metadata": {"type": "custom_MCP"},
+            "target": mcp_server_url,
+        }
+    body = {"properties": props}
     body_path = Path.cwd() / f"._{conn_name}.json"
     try:
         body_path.write_text(json.dumps(body), encoding="utf-8")
@@ -422,6 +452,8 @@ def deploy_dedicated_mcp_container_app(
     keyvault_url: str | None = None,
     foundry_endpoint: str | None = None,
     foundry_model: str = "gpt-4.1-mini",
+    auth_mode: str | None = None,
+    entra_audience: str = "https://ai.azure.com",
 ) -> dict[str, Any]:
     """Build and deploy a dedicated 1-to-1 ``<agent>-mcp`` Azure Container App."""
     az_bin = _find_az()
@@ -431,11 +463,29 @@ def deploy_dedicated_mcp_container_app(
     app_name = _sanitize_app_name(agent_name)
     bundle = Path(bundle_dir).resolve()
 
-    env_args = [
-        f"MCP_ENVIRONMENT={environment}",
-        f"MCP_AUTH_MODE={MCPAuthMode.MULTI}",
-        f"FOUNDRY_MODEL={foundry_model}",
-    ]
+    tenant_proc = subprocess.run(
+        [az_bin, "account", "show", "--query", "tenantId", "-o", "tsv"],
+        capture_output=True, text=True, check=False,
+    )
+    tenant_id = os.environ.get("ENTRA_TENANT_ID") or (tenant_proc.stdout or "").strip()
+    entra_aud = os.environ.get("ENTRA_AUDIENCE") or entra_audience
+    resolved_auth = (auth_mode or (MCPAuthMode.ENTRA_ID if tenant_id else MCPAuthMode.MULTI)).lower()
+
+    if resolved_auth in ("entra", "entra_id") and tenant_id:
+        env_args = [
+            f"MCP_ENVIRONMENT={environment}",
+            f"MCP_AUTH_MODE={MCPAuthMode.ENTRA_ID}",
+            f"ENTRA_TENANT_ID={tenant_id}",
+            f"ENTRA_AUDIENCE={entra_aud}",
+            f"FOUNDRY_MODEL={foundry_model}",
+        ]
+    else:
+        env_args = [
+            f"MCP_ENVIRONMENT={environment}",
+            f"MCP_AUTH_MODE={MCPAuthMode.MULTI}",
+            "MCP_ALLOW_UNCONFIGURED_BRIDGE=true",
+            f"FOUNDRY_MODEL={foundry_model}",
+        ]
     if keyvault_url:
         env_args.append(f"AZURE_KEYVAULT_URL={keyvault_url}")
     if foundry_endpoint:
@@ -518,33 +568,121 @@ def deploy_dedicated_mcp_container_app(
     }
 
 
+def _run_with_heartbeat(
+    cmd: list[str],
+    *,
+    progress_fn: Any = None,
+    label: str = "Working",
+    interval: float = 10.0,
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[str]:
+    """Run subprocess.run while emitting periodic progress heartbeats for long operations."""
+    done = threading.Event()
+    t0 = time.monotonic()
+
+    def _beat() -> None:
+        while not done.wait(interval):
+            if progress_fn is not None:
+                elapsed = int(time.monotonic() - t0)
+                progress_fn(f"  -> {label}... ({elapsed}s elapsed)")
+
+    th = threading.Thread(target=_beat, daemon=True) if progress_fn is not None else None
+    if th is not None:
+        th.start()
+    try:
+        return subprocess.run(cmd, **kwargs)
+    finally:
+        done.set()
+        if th is not None:
+            th.join(timeout=0.5)
+
+
 def delete_dedicated_mcp_container_app(
     *,
     agent_name: str,
     resource_group: str,
     container_app_name: str | None = None,
+    deployments_dir: str | Path | None = None,
+    foundry_endpoint: str | None = None,
+    progress_fn: Any = None,
 ) -> dict[str, Any]:
-    """Delete the dedicated 1-to-1 ``<agent>-mcp`` Azure Container App."""
+    """Delete the dedicated 1-to-1 ``<agent>-mcp`` Azure Container App and any implicitly provisioned helpers."""
+    def log(msg: str) -> None:
+        if progress_fn is not None:
+            progress_fn(msg)
+
     az_bin = _find_az()
     if not az_bin:
         raise RuntimeError("Azure CLI (az) is required to delete Azure Container Apps.")
 
     app_name = container_app_name or _sanitize_app_name(agent_name)
-    proc = subprocess.run(
+    proc = _run_with_heartbeat(
         [
             az_bin, "containerapp", "delete",
             "--name", app_name,
             "--resource-group", resource_group,
             "--yes",
         ],
+        progress_fn=progress_fn,
+        label=f"Deleting Azure Container App '{app_name}'",
         capture_output=True,
         text=True,
         check=False,
     )
+    cleaned_helpers: list[str] = []
+
+    if deployments_dir:
+        meta_file = Path(deployments_dir) / ".af_provisioned.json"
+        if meta_file.exists():
+            try:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                sa = str(meta.get("storage_account") or "").strip()
+                if sa:
+                    log(f"  -> Cleaning up implicitly provisioned Storage Account '{sa}'...")
+                    _run_with_heartbeat(
+                        [az_bin, "storage", "account", "delete", "--name", sa, "--resource-group", resource_group, "--yes"],
+                        progress_fn=progress_fn,
+                        label=f"Deleting Storage Account '{sa}'",
+                        capture_output=True, text=True, check=False,
+                    )
+                    cleaned_helpers.append(f"storage:{sa}")
+                meta_file.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    env_name = f"{app_name}-env"
+    log(f"  -> Checking/removing Container App Environment '{env_name}'...")
+    env_del = _run_with_heartbeat(
+        [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes"],
+        progress_fn=progress_fn,
+        label=f"Deleting Container App Environment '{env_name}'",
+        capture_output=True, text=True, check=False,
+    )
+    if env_del.returncode == 0:
+        cleaned_helpers.append(f"containerapp_env:{env_name}")
+
+    if foundry_endpoint and "/api/projects/" in foundry_endpoint:
+        host_part, rest = foundry_endpoint.split("/api/projects/", 1)
+        account_name = host_part.replace("https://", "").replace("http://", "").split(".")[0]
+        project_name = rest.strip("/").split("/")[0]
+        sub_proc = subprocess.run([az_bin, "account", "show", "--query", "id", "-o", "tsv"], capture_output=True, text=True, check=False)
+        sub_id = (sub_proc.stdout or "").strip()
+        if sub_id and account_name and project_name:
+            conn_name = f"{app_name}-conn"
+            log(f"  -> Removing Foundry Project Connection '{conn_name}'...")
+            arm_uri = (
+                f"https://management.azure.com/subscriptions/{sub_id}/resourceGroups/{resource_group}"
+                f"/providers/Microsoft.CognitiveServices/accounts/{account_name}"
+                f"/projects/{project_name}/connections/{conn_name}?api-version=2025-04-01-preview"
+            )
+            subprocess.run([az_bin, "rest", "--method", "delete", "--uri", arm_uri], capture_output=True, text=True, check=False)
+            cleaned_helpers.append(f"foundry_conn:{conn_name}")
+
     return {
         "container_app_name": app_name,
         "resource_group": resource_group,
         "deleted": proc.returncode == 0,
+        "cleaned_helpers": cleaned_helpers,
         "stderr": (proc.stderr or "").strip() if proc.returncode != 0 else "",
     }
 

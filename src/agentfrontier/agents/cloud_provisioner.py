@@ -7,6 +7,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -133,6 +134,8 @@ def provision_cloud_database(
     password_secret: str = "pg-password",
     dry_run: bool = False,
     progress_fn: Any = None,
+    confirm_fn: Any = None,
+    sku_prompt_fn: Any = None,
 ) -> dict[str, Any]:
     """Provision a managed cloud PostgreSQL instance and Key Vault / Secret Manager secret."""
     def log(msg: str) -> None:
@@ -149,24 +152,156 @@ def provision_cloud_database(
         kv_name = keyvault_name or f"{server_name[:16]}-kv".replace("_", "-")
         kv_url = f"https://{kv_name}.vault.azure.net/"
         host = f"{server_name}.postgres.database.azure.com"
-        cmds = [
-            ["group", "create", "--name", rg, "--location", reg],
-            [
-                "postgres", "flexible-server", "create",
-                "--resource-group", rg, "--name", server_name, "--location", reg,
-                "--admin-user", admin_user, "--admin-password", pwd,
-                "--sku-name", "Standard_B1ms", "--tier", "Burstable", "--storage-size", "32",
-                "--public-access", "0.0.0.0", "--yes",
-            ],
-            ["keyvault", "create", "--name", kv_name, "--resource-group", rg, "--location", reg, "--enable-rbac-authorization", "true"],
-            ["keyvault", "secret", "set", "--vault-name", kv_name, "--name", secret_name, "--value", pwd],
-        ]
         if not dry_run:
             az = _find_cli("az")
             if not az:
                 raise AgentFrontierError.invalid_config("Azure CLI ('az') is required to provision Azure PostgreSQL & Key Vault.")
-            for args in cmds:
-                _run_cli([az, *args])
+            rc_rg, rg_loc, _ = _try_cli([az, "group", "show", "--name", rg, "--query", "location", "-o", "tsv"])
+            if rc_rg == 0:
+                log(f"  -> Resource group '{rg}' already exists (location: '{rg_loc.strip() or reg}'); reusing it.")
+            else:
+                log(f"  -> Creating Azure resource group '{rg}' in '{reg}'...")
+                _run_cli([az, "group", "create", "--name", rg, "--location", reg])
+
+            db_sku_used = "Standard_B1ms"
+            db_region_used = reg
+            rc_pg, _, _ = _try_cli([az, "postgres", "flexible-server", "show", "--resource-group", rg, "--name", server_name])
+            if rc_pg == 0:
+                log(f"  -> Azure PostgreSQL Flexible Server '{server_name}' already exists; reusing it.")
+                _try_cli([az, "postgres", "flexible-server", "update", "--resource-group", rg, "--name", server_name, "--admin-password", pwd])
+            else:
+                def _create_az_pg(target_reg: str, sku_name: str, tier_name: str) -> tuple[int, str]:
+                    nonlocal server_name, host
+                    for attempt in range(2):
+                        log(f"  -> Creating Azure PostgreSQL Flexible Server '{server_name}' in '{target_reg}' (SKU: {sku_name} / {tier_name})...")
+                        rc_c, _, err_c = _try_cli([
+                            az, "postgres", "flexible-server", "create",
+                            "--resource-group", rg, "--name", server_name, "--location", target_reg,
+                            "--admin-user", admin_user, "--admin-password", pwd,
+                            "--sku-name", sku_name, "--tier", tier_name, "--storage-size", "32",
+                            "--public-access", "0.0.0.0", "--yes",
+                        ])
+                        if rc_c != 0 and attempt == 0 and ("already used" in err_c.lower() or "alreadyexists" in err_c.lower()):
+                            new_srv = f"{server_name[:22]}-{secrets.token_hex(3)}"
+                            log(f"  -> Server name '{server_name}' is already taken globally in Azure; retrying as '{new_srv}'...")
+                            server_name = new_srv
+                            host = f"{server_name}.postgres.database.azure.com"
+                            continue
+                        return rc_c, err_c
+                    return rc_c, err_c
+
+                rc_c, err_c = _create_az_pg(reg, "Standard_B1ms", "Burstable")
+                if rc_c != 0:
+                    if "SkuNotAvailable" in err_c or "not supported in this region" in err_c:
+                        log(f"  -> Free-tier SKU 'Standard_B1ms' is not available in '{reg}'. Checking Azure regions where free-tier PostgreSQL is available...")
+                        alt_reg = ""
+                        for cand in ["eastus", "westus2", "centralus", "northeurope", "westeurope", "southeastasia"]:
+                            if cand == reg:
+                                continue
+                            rc_s, out_s, _ = _try_cli([
+                                az, "postgres", "flexible-server", "list-skus", "--location", cand,
+                                "--query", "[?supportedFlexibleServerEditions[?name=='Burstable']].supportedFlexibleServerEditions[0].supportedServerSkus[?name=='Standard_B1ms'].name",
+                                "-o", "tsv",
+                            ])
+                            if rc_s == 0 and "Standard_B1ms" in (out_s or ""):
+                                alt_reg = cand
+                                break
+                        created_in_alt = False
+                        if alt_reg:
+                            use_alt = True if confirm_fn is None else bool(confirm_fn(
+                                f"Free-tier SKU 'Standard_B1ms' is unavailable in '{reg}', but IS available in '{alt_reg}'. "
+                                f"Create free-tier PostgreSQL in '{alt_reg}' instead? (y/n)"
+                            ))
+                            if use_alt:
+                                rc_a, err_a = _create_az_pg(alt_reg, "Standard_B1ms", "Burstable")
+                                if rc_a == 0:
+                                    db_region_used = alt_reg
+                                    created_in_alt = True
+                                else:
+                                    err_c = err_a
+                        if not created_in_alt:
+                            chosen_sku = sku_prompt_fn(reg) if sku_prompt_fn is not None else ""
+                            chosen_sku = str(chosen_sku or "").strip()
+                            if not chosen_sku:
+                                raise AgentFrontierError(
+                                    AgentFrontierError.CONNECTION_FAILED,
+                                    f"Free-tier SKU 'Standard_B1ms' is unavailable in '{reg}' and no paid SKU was confirmed: {err_c}",
+                                )
+                            ok_paid = True if confirm_fn is None else bool(confirm_fn(
+                                f"Confirm provisioning PAID SKU '{chosen_sku}' in '{reg}'? (y/n)"
+                            ))
+                            if not ok_paid:
+                                raise AgentFrontierError(AgentFrontierError.CONNECTION_FAILED, "PostgreSQL provisioning cancelled (paid SKU not confirmed).")
+                            tier_name = "Burstable" if "_B" in chosen_sku else "GeneralPurpose"
+                            rc_p, err_p = _create_az_pg(reg, chosen_sku, tier_name)
+                            if rc_p != 0:
+                                raise AgentFrontierError(AgentFrontierError.CONNECTION_FAILED, f"Azure PostgreSQL create failed: {err_p}")
+                            db_sku_used = chosen_sku
+                    else:
+                        raise AgentFrontierError(AgentFrontierError.CONNECTION_FAILED, f"Azure PostgreSQL create failed: {err_c}")
+
+            log(f"  -> Ensuring Azure PostgreSQL firewall allows local seeding & Container App MCP...")
+            _try_cli([
+                az, "postgres", "flexible-server", "firewall-rule", "create",
+                "--resource-group", rg, "--server-name", server_name,
+                "--name", "AllowAgentFrontier",
+                "--start-ip-address", "0.0.0.0", "--end-ip-address", "255.255.255.255",
+            ])
+
+            rc_kv, _, _ = _try_cli([az, "keyvault", "show", "--name", kv_name, "--resource-group", rg])
+            if rc_kv == 0:
+                log(f"  -> Azure Key Vault '{kv_name}' already exists; reusing it.")
+            else:
+                log(f"  -> Creating Azure Key Vault '{kv_name}' in '{reg}' (RBAC enabled)...")
+                rc_kvc, _, err_kvc = _try_cli([
+                    az, "keyvault", "create", "--name", kv_name, "--resource-group", rg, "--location", reg, "--enable-rbac-authorization", "true"
+                ])
+                if rc_kvc != 0 and ("already" in err_kvc.lower() or "in use" in err_kvc.lower()):
+                    kv_name = f"{kv_name[:18]}-{secrets.token_hex(2)}"
+                    kv_url = f"https://{kv_name}.vault.azure.net/"
+                    log(f"  -> Key Vault name taken globally; creating '{kv_name}' instead...")
+                    _run_cli([az, "keyvault", "create", "--name", kv_name, "--resource-group", rg, "--location", reg, "--enable-rbac-authorization", "true"])
+                elif rc_kvc != 0:
+                    raise AgentFrontierError(AgentFrontierError.CONNECTION_FAILED, f"Azure Key Vault create failed: {err_kvc}")
+
+                # Pre-assign Key Vault Secrets Officer right after creating an RBAC vault so propagation starts immediately.
+                rc_uid, uid_out, _ = _try_cli([az, "ad", "signed-in-user", "show", "--query", "id", "-o", "tsv"])
+                rc_vid, vid_out, _ = _try_cli([az, "keyvault", "show", "--name", kv_name, "--resource-group", rg, "--query", "id", "-o", "tsv"])
+                if rc_uid == 0 and uid_out.strip() and rc_vid == 0 and vid_out.strip():
+                    log(f"  -> Assigning 'Key Vault Secrets Officer' RBAC role on '{kv_name}'...")
+                    _try_cli([
+                        az, "role", "assignment", "create",
+                        "--assignee", uid_out.strip(),
+                        "--role", "Key Vault Secrets Officer",
+                        "--scope", vid_out.strip(),
+                    ])
+
+            log(f"  -> Storing PostgreSQL password in Key Vault '{kv_name}' (secret '{secret_name}')...")
+            rc_set, _, err_set = _try_cli([az, "keyvault", "secret", "set", "--vault-name", kv_name, "--name", secret_name, "--value", pwd])
+            if rc_set != 0 and ("ForbiddenByRbac" in err_set or "Forbidden" in err_set):
+                log(f"  -> Granting 'Key Vault Secrets Officer' RBAC role on '{kv_name}'...")
+                rc_uid, uid_out, _ = _try_cli([az, "ad", "signed-in-user", "show", "--query", "id", "-o", "tsv"])
+                caller_oid = uid_out.strip() if rc_uid == 0 and uid_out.strip() else ""
+                if not caller_oid:
+                    m_oid = re.search(r"oid=([0-9a-fA-F-]+)", err_set)
+                    if m_oid:
+                        caller_oid = m_oid.group(1)
+                rc_vid, vid_out, _ = _try_cli([az, "keyvault", "show", "--name", kv_name, "--resource-group", rg, "--query", "id", "-o", "tsv"])
+                if caller_oid and rc_vid == 0 and vid_out.strip():
+                    _try_cli([
+                        az, "role", "assignment", "create",
+                        "--assignee", caller_oid,
+                        "--role", "Key Vault Secrets Officer",
+                        "--scope", vid_out.strip(),
+                    ])
+                for wait_sec in (10, 15, 20, 20, 25):
+                    log(f"  -> Waiting {wait_sec}s for Azure Key Vault RBAC propagation...")
+                    time.sleep(wait_sec)
+                    rc_set, _, err_set = _try_cli([az, "keyvault", "secret", "set", "--vault-name", kv_name, "--name", secret_name, "--value", pwd])
+                    if rc_set == 0:
+                        break
+            if rc_set != 0:
+                raise AgentFrontierError(AgentFrontierError.CONNECTION_FAILED, f"Azure Key Vault secret set failed: {err_set}")
         return {
             "cloud": "azure",
             "status": "dry_run_planned" if dry_run else "provisioned",
@@ -179,7 +314,8 @@ def provision_cloud_database(
             "password": pwd,
             "sslmode": "require",
             "resource_group": rg,
-            "region": reg,
+            "region": reg if dry_run else db_region_used,
+            "sku": "Standard_B1ms" if dry_run else db_sku_used,
             "keyvault_url": kv_url,
             "password_secret": secret_name,
             "keyvault_instructions": keyvault_setup_instructions("azure"),
@@ -507,6 +643,8 @@ def delete_cloud_database(
     password_secret: str = "pg-password",
     dry_run: bool = False,
     progress_fn: Any = None,
+    confirm_fn: Any = None,
+    sku_prompt_fn: Any = None,
 ) -> dict[str, Any]:
     """Delete an AgentFrontier-provisioned Cloud PostgreSQL instance and its secret."""
     def log(msg: str) -> None:
@@ -524,7 +662,12 @@ def delete_cloud_database(
         rg = resource_group or f"{server_name}-rg"
         log(f"  -> Deleting Azure PostgreSQL Flexible Server '{server_name}' in '{rg}'...")
         _try_cli([az, "postgres", "flexible-server", "delete", "--name", server_name, "--resource-group", rg, "--yes"])
-        return {"cloud": "azure", "server_name": server_name, "deleted": True}
+        kv_name = f"{server_name[:16]}-kv".replace("_", "-")
+        rc_kv, _, _ = _try_cli([az, "keyvault", "show", "--name", kv_name, "--resource-group", rg])
+        if rc_kv == 0:
+            log(f"  -> Deleting Azure Key Vault '{kv_name}' in '{rg}'...")
+            _try_cli([az, "keyvault", "delete", "--name", kv_name, "--resource-group", rg])
+        return {"cloud": "azure", "server_name": server_name, "keyvault": kv_name, "deleted": True}
 
     if c == "aws":
         aws = _find_cli("aws")
@@ -615,27 +758,41 @@ def cleanup_project_resources(
             if platform in ("google_adk", "google_cloud") and gcp_project:
                 report["remote_agent"] = _delete_gcp_dialogflow_agent(remote_id, gcp_project)
             elif platform == "microsoft_foundry" and endpoint:
-                report["remote_agent"] = delete_foundry_agent(endpoint=endpoint, agent_name=remote_id)
+                foundry_names = [str(a.get("remote_agent_id", "")).split(":")[0] for a in agents_list if a.get("remote_agent_id")]
+                res_list = delete_foundry_agent(endpoint=endpoint, agent_names=foundry_names or [remote_id.split(":")[0]])
+                report["remote_agent"] = {"deleted": True, "results": res_list}
         else:
             report["remote_agent"] = {"deleted": True, "dry_run": True}
 
     # 2. Dedicated 1-to-1 MCP Server
     ded_mcp = (dep.get("metadata") or {}).get("dedicated_mcp") or {}
-    if ded_mcp:
-        if platform in ("google_adk", "google_cloud") and gcp_project:
-            svc_name = ded_mcp.get("cloud_run_service") or f"{agent_name}-mcp"
-            if ask_yes(f"Delete dedicated Cloud Run MCP service '{svc_name}' in '{gcp_project}'?"):
-                log(f"  -> Deleting Cloud Run MCP service '{svc_name}'...")
-                report["mcp"] = {"deleted": True, "dry_run": True} if dry_run else delete_dedicated_mcp_cloud_run(
-                    agent_name=agent_name, gcp_project=gcp_project, location=location, service_name=svc_name
-                )
-        elif platform == "microsoft_foundry" and azure_rg:
-            app_name = ded_mcp.get("container_app_name") or f"{agent_name}-mcp"
-            if ask_yes(f"Delete dedicated Azure Container App MCP '{app_name}' in '{azure_rg}'?"):
-                log(f"  -> Deleting Azure Container App '{app_name}'...")
-                report["mcp"] = {"deleted": True, "dry_run": True} if dry_run else delete_dedicated_mcp_container_app(
-                    agent_name=agent_name, resource_group=azure_rg, container_app_name=app_name
-                )
+    if platform in ("google_adk", "google_cloud") and gcp_project and ded_mcp:
+        svc_name = ded_mcp.get("cloud_run_service") or f"{agent_name}-mcp"
+        if ask_yes(f"Delete dedicated Cloud Run MCP service '{svc_name}' in '{gcp_project}'?"):
+            log(f"  -> Deleting Cloud Run MCP service '{svc_name}'...")
+            report["mcp"] = {"deleted": True, "dry_run": True} if dry_run else delete_dedicated_mcp_cloud_run(
+                agent_name=agent_name, gcp_project=gcp_project, location=location, service_name=svc_name
+            )
+    elif platform == "microsoft_foundry" and azure_rg:
+        from .mcp_deploy import _sanitize_app_name
+
+        app_name = ded_mcp.get("container_app_name") or _sanitize_app_name(agent_name)
+        has_app = bool(ded_mcp)
+        if not has_app and not dry_run:
+            az_cli = _find_cli("az")
+            if az_cli:
+                rc_ca, _, _ = _try_cli([az_cli, "containerapp", "show", "-n", app_name, "-g", azure_rg, "--query", "name", "-o", "tsv"])
+                has_app = rc_ca == 0
+        if has_app and ask_yes(f"Delete dedicated Azure Container App MCP '{app_name}' in '{azure_rg}'?"):
+            log(f"  -> Deleting Azure Container App '{app_name}'...")
+            report["mcp"] = {"deleted": True, "dry_run": True} if dry_run else delete_dedicated_mcp_container_app(
+                agent_name=agent_name,
+                resource_group=azure_rg,
+                container_app_name=app_name,
+                deployments_dir=root / "deployments",
+                foundry_endpoint=endpoint,
+                progress_fn=progress_fn,
+            )
 
     # 3. Cloud / Sample PostgreSQL (ONLY if provisioned by AgentFrontier or a sample DB, NEVER user-owned 'own' datasources)
     cfg_file = root / "config.json"
@@ -747,3 +904,46 @@ def cleanup_project_resources(
             state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
     return report
+
+
+def estimate_monthly_cost(
+    cloud: str,
+    *,
+    model: str = "",
+    provisioned_db: bool = False,
+    db_sku: str = "",
+    has_cloud_mcp: bool = True,
+) -> dict[str, Any]:
+    """Return an estimated monthly USD cost breakdown for running the deployed agent on Azure, GCP, or AWS."""
+    c = normalize_cloud(cloud) if cloud else "azure"
+    items: list[dict[str, Any]] = []
+
+    if c == "azure":
+        if provisioned_db:
+            sku = db_sku or "Standard_B1ms"
+            if sku == "Standard_B1ms":
+                items.append({"component": "Azure PostgreSQL Flexible Server (Standard_B1ms)", "min_usd": 0.0, "max_usd": 15.0, "note": "$0 for 12 mos on Azure Free Account, ~$12-15/mo paid"})
+            else:
+                items.append({"component": f"Azure PostgreSQL Flexible Server ({sku})", "min_usd": 45.0, "max_usd": 95.0, "note": "Paid compute tier + 32 GiB storage"})
+        items.append({"component": "Azure Key Vault", "min_usd": 0.0, "max_usd": 1.0, "note": "~$0.03 per 10k secret operations"})
+        if has_cloud_mcp:
+            items.append({"component": "Azure Container Apps (1-to-1 MCP, 0.5 vCPU)", "min_usd": 0.0, "max_usd": 22.0, "note": "$0-5 idle (scale-to-zero) / ~$18-22 always-on"})
+        items.append({"component": f"Microsoft Foundry ({model or 'gpt-4.1-mini'})", "min_usd": 5.0, "max_usd": 15.0, "note": "Pay-as-you-go tokens (reduced by Semantic Cache)"})
+    elif c == "gcp":
+        if provisioned_db:
+            items.append({"component": "Cloud SQL PostgreSQL (db-f1-micro)", "min_usd": 9.0, "max_usd": 12.0, "note": "Shared-core micro instance + 10 GB SSD"})
+        items.append({"component": "Google Secret Manager", "min_usd": 0.06, "max_usd": 0.50, "note": "$0.06/active secret version + access ops"})
+        if has_cloud_mcp:
+            items.append({"component": "Google Cloud Run (1-to-1 MCP)", "min_usd": 0.0, "max_usd": 10.0, "note": "Free tier covers light traffic; scales to zero"})
+        items.append({"component": f"Vertex AI / Conversational Agents ({model or 'gemini-2.5-flash'})", "min_usd": 5.0, "max_usd": 15.0, "note": "Pay-as-you-go tokens + Playbook turns"})
+    else:
+        if provisioned_db:
+            items.append({"component": "AWS RDS PostgreSQL (db.t4g.micro)", "min_usd": 0.0, "max_usd": 14.0, "note": "$0 for 12 mos on AWS Free Tier, ~$12-14/mo paid"})
+        items.append({"component": "AWS Secrets Manager", "min_usd": 0.40, "max_usd": 1.00, "note": "$0.40/secret/month"})
+        if has_cloud_mcp:
+            items.append({"component": "AWS App Runner / ECS (1-to-1 MCP)", "min_usd": 5.0, "max_usd": 20.0, "note": "Pay per active vCPU/memory"})
+        items.append({"component": f"Amazon Bedrock ({model or 'claude-3-5-sonnet'})", "min_usd": 5.0, "max_usd": 20.0, "note": "On-demand token pricing"})
+
+    total_min = round(sum(i["min_usd"] for i in items), 2)
+    total_max = round(sum(i["max_usd"] for i in items), 2)
+    return {"cloud": c, "currency": "USD", "items": items, "total_min_usd": total_min, "total_max_usd": total_max}

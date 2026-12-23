@@ -428,3 +428,143 @@ def test_cleanup_sample_cloud_sql_and_preserve_own(tmp_path, monkeypatch):
     }), encoding="utf-8")
     own_report = cp.cleanup_project_resources(own_proj, confirm_fn=lambda _q: True, dry_run=False)
     assert own_report["database"]["skipped"] is True
+
+
+def test_azure_provision_reuses_existing_resource_group_different_location(monkeypatch):
+    from agentfrontier.agents import cloud_provisioner as cp
+
+    monkeypatch.setattr(cp, "_find_cli", lambda name: "az")
+    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
+    run_cmds = []
+    kv_secret_attempts = {"n": 0}
+
+    def fake_try(cmd):
+        if cmd[1:3] == ["group", "show"]:
+            return 0, "eastus\n", ""
+        if cmd[1:4] == ["postgres", "flexible-server", "list-skus"]:
+            if "eastus" in cmd:
+                return 0, "Standard_B1ms\n", ""
+            return 0, "", ""
+        if cmd[1:4] == ["postgres", "flexible-server", "create"]:
+            run_cmds.append(cmd)
+            loc_idx = cmd.index("--location") + 1
+            srv_idx = cmd.index("--name") + 1
+            if cmd[loc_idx] == "eastus2":
+                return 1, "", "ERROR: (SkuNotAvailable) Specified SKU is not supported in this region."
+            if cmd[srv_idx] == "af-pg-banking-lo":
+                return 1, "", "ERROR: Specified server name is already used."
+            return 0, "", ""
+        if cmd[1:3] == ["keyvault", "create"]:
+            run_cmds.append(cmd)
+            return 0, "", ""
+        if cmd[1:4] == ["keyvault", "secret", "set"]:
+            kv_secret_attempts["n"] += 1
+            if kv_secret_attempts["n"] == 1:
+                return 1, "", "ERROR: (Forbidden) ForbiddenByRbac"
+            run_cmds.append(cmd)
+            return 0, "", ""
+        if cmd[1:4] == ["ad", "signed-in-user", "show"]:
+            return 0, "oid-123\n", ""
+        if cmd[1:3] == ["keyvault", "show"] and "--query" in cmd:
+            return 0, "/subscriptions/sub/resourceGroups/devfrontierai/providers/Microsoft.KeyVault/vaults/kv\n", ""
+        if cmd[1:4] == ["role", "assignment", "create"]:
+            run_cmds.append(cmd)
+            return 0, "", ""
+        return 1, "", "not found"
+
+    def fake_run(cmd, *, input_text=None):
+        run_cmds.append(cmd)
+        return ""
+
+    monkeypatch.setattr(cp, "_try_cli", fake_try)
+    monkeypatch.setattr(cp, "_run_cli", fake_run)
+    res = cp.provision_cloud_database(
+        "azure",
+        server_name="af-pg-banking-lo",
+        database_name="banking_loan_sample",
+        resource_group="devfrontierai",
+        region="eastus2",
+        admin_password="my-pw",
+        dry_run=False,
+        confirm_fn=lambda _q: True,
+    )
+    assert res["resource_group"] == "devfrontierai"
+    assert res["region"] == "eastus"
+    assert res["sku"] == "Standard_B1ms"
+    assert res["server_name"].startswith("af-pg-banking-lo-")
+    assert not any(cmd[1:3] == ["group", "create"] for cmd in run_cmds)
+    assert any(cmd[1:4] == ["postgres", "flexible-server", "create"] and "Standard_B1ms" in cmd and "eastus" in cmd for cmd in run_cmds)
+
+    az_cost = cp.estimate_monthly_cost("azure", model="gpt-4.1-mini", provisioned_db=True, db_sku="Standard_B1ms")
+    gcp_cost = cp.estimate_monthly_cost("gcp", model="gemini-2.5-flash", provisioned_db=True)
+    assert az_cost["total_max_usd"] > 0 and len(az_cost["items"]) >= 3
+    assert gcp_cost["total_max_usd"] > 0 and len(gcp_cost["items"]) >= 3
+
+
+def test_sdk_foundry_entra_project_managed_identity_connection(tmp_path, monkeypatch):
+    from pathlib import Path
+    from agentfrontier.agents import mcp_deploy as md
+
+    bundle = tmp_path / "mcp_server"
+    bundle.mkdir()
+    monkeypatch.setattr(md, "_find_az", lambda: "az")
+    captured_cmds = []
+    conn_bodies = []
+
+    def fake_run(cmd, *, capture_output=False, text=False, check=False, **kwargs):
+        captured_cmds.append(cmd)
+        if cmd[1:4] == ["account", "show", "--query"] and "tenantId" in cmd:
+            return type("R", (), {"returncode": 0, "stdout": "tenant-123\n", "stderr": ""})()
+        if cmd[1:4] == ["account", "show", "--query"] and "id" in cmd:
+            return type("R", (), {"returncode": 0, "stdout": "sub-123\n", "stderr": ""})()
+        if cmd[1:3] == ["containerapp", "up"]:
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if cmd[1:3] == ["containerapp", "show"]:
+            return type("R", (), {"returncode": 0, "stdout": "myagent-mcp.azurecontainerapps.io\n", "stderr": ""})()
+        if cmd[1:3] == ["rest", "--method"] and "--body" in cmd:
+            body_arg = cmd[cmd.index("--body") + 1]
+            if body_arg.startswith("@"):
+                conn_bodies.append(json.loads(Path(body_arg[1:]).read_text(encoding="utf-8")))
+            return type("R", (), {"returncode": 0, "stdout": "{}", "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(md.subprocess, "run", fake_run)
+    res = md.deploy_dedicated_mcp_container_app(
+        bundle,
+        agent_name="myagent",
+        resource_group="devfrontierai",
+        foundry_endpoint="https://devfrontierai-eastus2.services.ai.azure.com/api/projects/myproj",
+    )
+    assert res["mcp_project_connection_id"] == "myagent-mcp-conn"
+    up_cmd = next(c for c in captured_cmds if c[1:3] == ["containerapp", "up"])
+    assert "MCP_AUTH_MODE=entra_id" in up_cmd
+    assert "ENTRA_TENANT_ID=tenant-123" in up_cmd
+    assert "ENTRA_AUDIENCE=https://ai.azure.com" in up_cmd
+    assert conn_bodies and conn_bodies[0]["properties"]["authType"] == "ProjectManagedIdentity"
+    assert conn_bodies[0]["properties"]["audience"] == "https://ai.azure.com"
+
+
+def test_cleanup_microsoft_foundry_agent_names_list(tmp_path, monkeypatch):
+    from agentfrontier.agents import cloud_provisioner as cp
+    from agentfrontier.agents import deploy as dep_mod
+
+    proj = tmp_path / "foundry-proj"
+    (proj / "deployments").mkdir(parents=True)
+    (proj / ".wizard_state.json").write_text(json.dumps({
+        "agent_name": "foundry-proj",
+        "cloud": "azure",
+        "platform": "microsoft_foundry",
+        "azure_rg": "devfrontierai",
+        "deploy_endpoint": "https://devfrontierai-eastus2.services.ai.azure.com/api/projects/p1",
+    }), encoding="utf-8")
+    (proj / "deployments" / "deployment_result.json").write_text(json.dumps({
+        "platform": "microsoft_foundry",
+        "endpoint": "https://devfrontierai-eastus2.services.ai.azure.com/api/projects/p1",
+        "agents": [{"remote_agent_id": "primary-analyst:3"}],
+    }), encoding="utf-8")
+
+    called = {}
+    monkeypatch.setattr(dep_mod, "delete_foundry_agent", lambda *, endpoint, agent_names, **kw: (called.update({"endpoint": endpoint, "agent_names": agent_names}), [{"deleted": True}])[1])
+    report = cp.cleanup_project_resources(proj, confirm_fn=lambda _q: True, dry_run=False)
+    assert called["agent_names"] == ["primary-analyst"]
+    assert report["remote_agent"]["deleted"] is True

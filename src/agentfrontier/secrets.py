@@ -134,9 +134,20 @@ class AzureKeyVaultSecretResolver(SecretResolver):
         return str(token)
 
     def _get_cli_token(self) -> str:
+        import shutil
         import subprocess
 
-        az = "az.cmd" if os.name == "nt" else "az"
+        az = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
+        if not az and os.name == "nt":
+            for cand in (
+                r"C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin\az.cmd",
+                r"C:\Program Files (x86)\Microsoft SDKs\Azure\CLI2\wbin\az.cmd",
+            ):
+                if os.path.exists(cand):
+                    az = cand
+                    break
+        if not az:
+            az = "az.cmd" if os.name == "nt" else "az"
         out = subprocess.check_output(
             [az, "account", "get-access-token", "--resource", "https://vault.azure.net", "--query", "accessToken", "-o", "tsv"],
             text=True,

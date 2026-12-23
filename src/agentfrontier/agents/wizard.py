@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -280,7 +281,13 @@ def run_agent_wizard(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     out = output_stream or sys.stdout
+    wizard_t0 = time.monotonic()
     af = AgentFrontier.create()
+
+    def _fmt_elapsed(secs: float) -> str:
+        s = max(0, int(secs))
+        m, rem = divmod(s, 60)
+        return f"{m}m {rem}s" if m else f"{rem}s"
     base_dir = Path(projects_root) if projects_root else (Path("tmp") / "agentfrontier")
 
     def emit(text: str = "") -> None:
@@ -491,9 +498,16 @@ def run_agent_wizard(
                         project_id=gcp_project or None,
                         dry_run=dry_run,
                         progress_fn=emit,
+                        confirm_fn=lambda q: _ask(q, "y", input_fn=input_fn).lower().startswith("y"),
+                        sku_prompt_fn=lambda r: _ask(
+                            f"Enter an Azure PostgreSQL SKU available in '{r}' (e.g. Standard_B2s, Standard_D2ds_v4) or blank to cancel",
+                            "",
+                            input_fn=input_fn,
+                        ),
                     )
                     provisioned_by_af = True
-                    cloud_server_name = srv_name
+                    cloud_server_name = prov["server_name"]
+                    state["db_sku"] = prov.get("sku", "")
                     pg_host = prov["host"]
                     pg_port = prov["port"]
                     pg_raw_password = prov["password"]
@@ -682,8 +696,22 @@ def run_agent_wizard(
                 f"  Local MCP URL : {deploy_out.get('mcp_url')}\n"
                 f"  How to Run    : python \"{deploy_out.get('webapp_file')}\"\n"
                 f"  Result JSON   : {res_file}\n"
+                f"  Time Elapsed  : {_fmt_elapsed(time.monotonic() - wizard_t0)}\n"
                 "======================================================================"
             )
+            from .cloud_provisioner import estimate_monthly_cost
+
+            cost = estimate_monthly_cost(
+                cloud,
+                model=str(state.get("model") or ""),
+                provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
+                db_sku=str(state.get("db_sku") or ""),
+                has_cloud_mcp=True,
+            )
+            emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
+            for item in cost["items"]:
+                emit(f"    - {item['component']:<48} ${item['min_usd']:>5.2f} - ${item['max_usd']:>5.2f}/mo  ({item['note']})")
+            emit(f"    -> Estimated Total: ${cost['total_min_usd']:.2f} - ${cost['total_max_usd']:.2f}/mo\n")
             state.update({"deployment": deploy_out, "completed_step": 3})
             _save_state(agent_path, state)
     else:
@@ -698,6 +726,38 @@ def run_agent_wizard(
             deploy_env = _ask("Deployment environment (dev|staging|prod)", "prod", input_fn=input_fn)
             api_key = ""
             if not dry_run and cloud == "azure":
+                import socket
+                from urllib.parse import urlparse, urlunparse
+                ep_parsed = urlparse(deploy_endpoint or "")
+                ep_host = ep_parsed.hostname or ""
+                dns_ok = False
+                if ep_host and "<" not in ep_host:
+                    try:
+                        socket.getaddrinfo(ep_host, 443)
+                        dns_ok = True
+                    except OSError:
+                        dns_ok = False
+                if not dns_ok:
+                    discovered_base = ""
+                    if azure_rg:
+                        az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
+                        if az_cli:
+                            try:
+                                ep_proc = subprocess.run(
+                                    [az_cli, "cognitiveservices", "account", "list", "-g", azure_rg, "--query", "[?kind=='AIServices'].properties.endpoint | [0]", "-o", "tsv"],
+                                    capture_output=True, text=True, timeout=15,
+                                )
+                                if ep_proc.returncode == 0 and (ep_proc.stdout or "").strip():
+                                    discovered_base = ep_proc.stdout.strip()
+                            except Exception:
+                                pass
+                    if discovered_base:
+                        base_p = urlparse(discovered_base)
+                        fixed_ep = urlunparse((base_p.scheme or "https", base_p.netloc, ep_parsed.path or "/api/projects/default", "", "", ""))
+                        emit(f"  -> Foundry host '{ep_host}' not resolvable; using discovered Foundry endpoint: {fixed_ep}")
+                        deploy_endpoint = fixed_ep
+                    else:
+                        deploy_endpoint = _ask("Foundry endpoint hostname did not resolve. Enter valid Microsoft Foundry Project Endpoint", deploy_endpoint, input_fn=input_fn)
                 api_key = _ask_secret("Foundry API Key (blank to use 'az login' Entra ID token)", os.environ.get("AZURE_FOUNDRY_API_KEY", ""), input_fn=input_fn)
             dep = deploy_from_spec(
                 agent_dir,
@@ -728,8 +788,22 @@ def run_agent_wizard(
                 f"  Console URL   : {deploy_out.get('portal_url')}\n"
                 f"  How to Test   : python \"{agent_path / 'run.py'}\"\n"
                 f"  Result JSON   : {res_file}\n"
+                f"  Time Elapsed  : {_fmt_elapsed(time.monotonic() - wizard_t0)}\n"
                 "======================================================================"
             )
+            from .cloud_provisioner import estimate_monthly_cost
+
+            cost = estimate_monthly_cost(
+                cloud,
+                model=str(state.get("model") or ""),
+                provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
+                db_sku=str(state.get("db_sku") or ""),
+                has_cloud_mcp=True,
+            )
+            emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
+            for item in cost["items"]:
+                emit(f"    - {item['component']:<48} ${item['min_usd']:>5.2f} - ${item['max_usd']:>5.2f}/mo  ({item['note']})")
+            emit(f"    -> Estimated Total: ${cost['total_min_usd']:.2f} - ${cost['total_max_usd']:.2f}/mo\n")
             state.update({
                 "gcp_project": gcp_project,
                 "region": region,

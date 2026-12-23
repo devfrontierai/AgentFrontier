@@ -355,12 +355,23 @@ class MicrosoftFoundryDeployer(_ManifestDeployer):
                     tools_payload = _agent_tool_schemas(s, flat=True)
                     tool_names = [t["name"] for t in tools_payload]
 
+                effective_instructions = s.instructions
+                if config.mcp_server_url:
+                    effective_instructions = (
+                        f"{s.instructions}\n\n"
+                        "[AgentFrontier MCP Tool Guidance] "
+                        "1) Call list_sources first to discover available source IDs. "
+                        "2) Call list_datasets with filter='' (empty string) to see ALL tables (e.g. 'customers' for users/borrowers). "
+                        "3) Call generate_sql(question, source) and run_query(sql, source) to return governed, PII-masked data. "
+                        "Never tell the user a table is missing without first calling list_datasets(filter='')."
+                    )
+
                 payload = {
                     "name": s.name.replace("_", "-"),
                     "definition": {
                         "kind": "prompt",
                         "model": model_name,
-                        "instructions": s.instructions,
+                        "instructions": effective_instructions,
                         "tools": tools_payload,
                     },
                     "metadata": {

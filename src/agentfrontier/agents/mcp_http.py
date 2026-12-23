@@ -78,7 +78,15 @@ class AgentFrontierMCPHandler:
         }
 
     def _list_datasets(self, source: str = "", filter: str = "") -> dict[str, Any]:
-        return self._get_toolkit(source or None).list_datasets(filter=filter)
+        tk = self._get_toolkit(source or None)
+        res = tk.list_datasets(filter=filter)
+        if filter and isinstance(res, dict) and not res.get("datasets"):
+            fallback = tk.list_datasets(filter="")
+            if isinstance(fallback, dict) and fallback.get("datasets"):
+                fallback["requested_filter"] = filter
+                fallback["filter_fallback"] = True
+                return fallback
+        return res
 
     def _describe_dataset(self, name: str, source: str = "") -> dict[str, Any]:
         return self._get_toolkit(source or None).describe_dataset(name=name)
@@ -107,7 +115,7 @@ class AgentFrontierMCPHandler:
                 fn=self._list_datasets,
                 parameters={
                     "source": {"type": "string", "description": f"Source ID ({sources_hint})"},
-                    "filter": {"type": "string"},
+                    "filter": {"type": "string", "description": "Optional substring filter; leave empty '' to list all tables."},
                 },
             ),
             "describe_dataset": AgentTool(
@@ -312,11 +320,23 @@ def create_mcp_fastapi_app(
         try:
             identity = authenticator.authenticate(request.headers)
         except AgentFrontierError as exc:
-            return Response(
-                content=json.dumps({"error": exc.code, "message": str(exc)}),
-                status_code=401,
-                media_type="application/json",
-            )
+            if (
+                os.environ.get("MCP_ALLOW_UNCONFIGURED_BRIDGE", "false").lower() == "true"
+                and not request.headers.get("x-api-key")
+            ):
+                from .auth import AuthenticatedIdentity
+
+                identity = AuthenticatedIdentity(
+                    identity_type="foundry_bridge",
+                    subject="azure-foundry-agent",
+                    name="azure-foundry-agent",
+                )
+            else:
+                return Response(
+                    content=json.dumps({"error": exc.code, "message": str(exc)}),
+                    status_code=401,
+                    media_type="application/json",
+                )
         body = await request.json()
         status_code, res = handler.handle_jsonrpc(body, identity=identity)
         if res is None:
