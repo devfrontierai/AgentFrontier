@@ -640,13 +640,13 @@ def test_wizard_recreate_after_cleanup_skips_reasking(tmp_path):
         "recreate_from_saved": True,
     }), encoding="utf-8")
 
-    # Only needs resume choice + deploy choice (no Step 1 or Step 2 prompts!)
-    answers = iter(["existing", "1", "resume", "n"])
+    # Needs resume choice + 1 confirmation for Step 1 + 1 confirmation for Step 2 + deploy choice
+    answers = iter(["existing", "1", "resume", "y", "y", "n"])
     buf = io.StringIO()
     res = run_agent_wizard(input_fn=lambda _p: next(answers), output_stream=buf, projects_root=tmp_path, dry_run=True)
     out = buf.getvalue()
-    assert "STEP 1: Enterprise Data Source Setup (re-creating from saved project config)" in out
-    assert "STEP 2: AI Model, Agent Specification & Governance (re-using saved project config)" in out
+    assert "STEP 1: Enterprise Data Source Setup (saved project config)" in out
+    assert "STEP 2: AI Model, Agent Specification & Governance (saved project config)" in out
     saved = json.loads((proj / STATE_FILENAME).read_text(encoding="utf-8"))
     assert saved["completed_step"] == 2
     assert saved["recreate_from_saved"] is False

@@ -429,9 +429,57 @@ def run_agent_wizard(
     deploy_endpoint = state.get("deploy_endpoint", "")
     completed_step = int(state.get("completed_step", 0))
 
+    # Verify live cloud datasource existence on resume if Step 1 was previously marked done
+    if completed_step >= 1 and not dry_run and env_mode == "cloud" and state.get("cloud_server_name"):
+        srv_chk = str(state["cloud_server_name"])
+        db_exists = True
+        if cloud == "azure" and azure_rg:
+            az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
+            if az_cli:
+                p_chk = subprocess.run([az_cli, "postgres", "flexible-server", "show", "-g", azure_rg, "-n", srv_chk], capture_output=True, text=True, check=False)
+                db_exists = p_chk.returncode == 0
+        elif cloud == "gcp" and gcp_project:
+            gc_cli = shutil.which("gcloud") or shutil.which("gcloud.CMD")
+            if gc_cli:
+                p_chk = subprocess.run([gc_cli, "sql", "instances", "describe", srv_chk, f"--project={gcp_project}"], capture_output=True, text=True, check=False)
+                db_exists = p_chk.returncode == 0
+        if not db_exists:
+            emit(f"  -> Detected that Cloud PostgreSQL '{srv_chk}' was deleted; resetting to Step 1.")
+            state["saved_cloud_server_name"] = srv_chk
+            completed_step = 0
+            state["completed_step"] = 0
+            state["recreate_from_saved"] = True
+            _save_state(agent_path, state)
+
     # --- STEP 1: Enterprise Data Source Setup ---
     recreate_saved = bool(state.get("recreate_from_saved")) and (agent_path / "agent.spec.json").exists()
+    did_step1_recreate = False
     if completed_step < 1 and recreate_saved:
+        emit("\n=== STEP 1: Enterprise Data Source Setup (saved project config) ===")
+        selected_domains = list(state.get("selected_domains") or [])
+        if not selected_domains and (agent_path / "config.json").exists():
+            try:
+                _cfg_tmp = json.loads((agent_path / "config.json").read_text(encoding="utf-8"))
+                for _ds in _cfg_tmp.get("data_sources") or []:
+                    _dbn = str((_ds.get("properties") or {}).get("database") or "")
+                    for _dom, _meta in SAMPLE_DOMAINS.items():
+                        if _meta["default_db"] == _dbn:
+                            selected_domains.append(_dom)
+            except Exception:
+                pass
+        if not selected_domains:
+            selected_domains = ["banking-loan"]
+        srv_name = str(state.get("saved_cloud_server_name") or f"af-pg-{selected_domains[0][:10]}")
+        emit(f"  Saved Step 1 Info: Domain(s)={', '.join(selected_domains)} | Env={env_mode} | Cloud={cloud.upper()} | Server={srv_name}")
+        if _ask(f"Continue Step 1 with this saved config? (y/n)", "y", input_fn=input_fn).lower().startswith("y"):
+            did_step1_recreate = True
+        else:
+            recreate_saved = False
+    elif completed_step >= 1:
+        emit("\n=== STEP 1: Enterprise Data Source Setup ===")
+        emit("  -> Step 1 already completed (datasource ready); moving to Step 2.")
+
+    if completed_step < 1 and did_step1_recreate:
             emit("\n=== STEP 1: Enterprise Data Source Setup (re-creating from saved project config) ===")
             selected_domains = list(state.get("selected_domains") or [])
             if not selected_domains and (agent_path / "config.json").exists():
@@ -670,50 +718,57 @@ def run_agent_wizard(
 
     # --- STEP 2: AI Model, Agent Specification & Governance (follows env_mode strictly) ---
     if int(state.get("completed_step", 0)) < 2 and recreate_saved:
-        emit("\n=== STEP 2: AI Model, Agent Specification & Governance (re-using saved project config) ===")
+        emit("\n=== STEP 2: AI Model, Agent Specification & Governance (saved project config) ===")
         saved_spec = json.loads((agent_path / "agent.spec.json").read_text(encoding="utf-8"))
         llm_cfg = saved_spec.get("llm") or {}
         llm_model = str(llm_cfg.get("model") or CLOUD_DEFAULTS.get(cloud, {}).get("llm_model") or "gpt-4.1-mini")
         task_spec = str(saved_spec.get("description") or f"Analyze {', '.join(selected_domains)} data.")
         agent_type = str(saved_spec.get("agent_type") or "conversational")
         auth_mode = str((saved_spec.get("agent_auth") or {}).get("provider") or "entra")
-        cfg_file = agent_path / "config.json"
-        if cfg_file.exists():
-            try:
-                cfg_obj = json.loads(cfg_file.read_text(encoding="utf-8"))
-                cfg_obj["data_sources"] = []
-                cfg_file.write_text(json.dumps(cfg_obj, indent=2), encoding="utf-8")
-            except Exception:
-                pass
-        for src in registered_sources:
-            add_datasource_from_config(
-                agent_dir,
-                source_type=src["type"],
-                source_id=src["id"],
-                properties=src["properties"],
-                keyvault_url=src.get("keyvault_url") or keyvault_url or None,
-                password_secret=src.get("password_secret") or None,
+        emit(f"  Saved Step 2 Info: Model={llm_model} | Type={agent_type} | Auth={auth_mode} | Spec={task_spec[:60]}")
+        if _ask("Continue Step 2 with this saved config? (y/n)", "y", input_fn=input_fn).lower().startswith("y"):
+            cfg_file = agent_path / "config.json"
+            if cfg_file.exists():
+                try:
+                    cfg_obj = json.loads(cfg_file.read_text(encoding="utf-8"))
+                    cfg_obj["data_sources"] = []
+                    cfg_file.write_text(json.dumps(cfg_obj, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+            for src in registered_sources:
+                add_datasource_from_config(
+                    agent_dir,
+                    source_type=src["type"],
+                    source_id=src["id"],
+                    properties=src["properties"],
+                    keyvault_url=src.get("keyvault_url") or keyvault_url or None,
+                    password_secret=src.get("password_secret") or None,
+                )
+            emit(
+                render_architecture_diagram(
+                    agent_name=agent_name,
+                    agent_type=agent_type,
+                    auth_mode=auth_mode,
+                    platform=platform,
+                    orchestration=saved_spec.get("orchestration") or {"mode": str(saved_spec.get("mode") or "single"), "agents": ["primary_analyst"]},
+                    governance_info=saved_spec.get("governance") or {"rules_count": 1},
+                    datasources=registered_sources,
+                    keyvault_url=keyvault_url,
+                )
             )
-        emit(
-            render_architecture_diagram(
-                agent_name=agent_name,
-                agent_type=agent_type,
-                auth_mode=auth_mode,
-                platform=platform,
-                orchestration=saved_spec.get("orchestration") or {"mode": str(saved_spec.get("mode") or "single"), "agents": ["primary_analyst"]},
-                governance_info=saved_spec.get("governance") or {"rules_count": 1},
-                datasources=registered_sources,
-                keyvault_url=keyvault_url,
-            )
-        )
-        state.update({
-            "model": llm_model,
-            "recreate_from_saved": False,
-            "completed_step": 2,
-        })
-        _save_state(agent_path, state)
-    elif int(state.get("completed_step", 0)) < 2:
+            state.update({
+                "model": llm_model,
+                "recreate_from_saved": False,
+                "completed_step": 2,
+            })
+            _save_state(agent_path, state)
+        else:
+            recreate_saved = False
+    elif int(state.get("completed_step", 0)) >= 2:
         emit("\n=== STEP 2: AI Model, Agent Specification & Governance ===")
+        emit("  -> Step 2 already completed (spec & governance ready); moving to Step 3.")
+
+    if int(state.get("completed_step", 0)) < 2:
         if env_mode == "cloud":
             c_def = CLOUD_DEFAULTS[cloud]
             llm_provider = c_def["llm_provider"]
