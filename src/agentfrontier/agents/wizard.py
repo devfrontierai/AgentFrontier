@@ -872,7 +872,10 @@ def run_agent_wizard(
                 input_fn=input_fn,
             )
             agent_type = _ask("Agent type (conversational|autonomous)", "conversational", input_fn=input_fn)
-            auth_mode = _ask("Agent auth mode (entra|oauth2|api_key|none)", "none" if env_mode == "local" else ("entra" if cloud == "azure" else "oauth2"), input_fn=input_fn)
+            if env_mode == "local":
+                auth_mode = "none"
+            else:
+                auth_mode = _ask("Agent auth mode (entra|oauth2|api_key|none)", "entra" if cloud == "azure" else "oauth2", input_fn=input_fn)
 
             repo_default_policy = Path(__file__).resolve().parents[3] / "sampleagents" / "default_banking_policy.json"
             default_pol_str = str(repo_default_policy) if repo_default_policy.exists() else ""

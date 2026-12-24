@@ -559,6 +559,26 @@ def deploy_local_webapp(
     llm_provider = str(llm_cfg.get("provider") or "mock")
     llm_model = str(llm_cfg.get("model") or "mock-analyst")
 
+    cfg_path = root / "config.json"
+    db_labels: list[str] = []
+    if cfg_path.exists():
+        try:
+            cfg_obj = json.loads(cfg_path.read_text(encoding="utf-8"))
+            for ds in cfg_obj.get("data_sources") or []:
+                ds_id = str(ds.get("id") or "source")
+                ds_type = str(ds.get("type") or "db")
+                props = ds.get("properties") or {}
+                db_name = props.get("database") or props.get("path") or ""
+                host = props.get("host") or ""
+                detail = f"{ds_type}: {db_name}" + (f"@{host}" if host else "") if db_name else ds_type
+                db_labels.append(f"{ds_id} ({detail})")
+        except Exception:
+            pass
+    if not db_labels:
+        for ds in spec.get("data_sources") or []:
+            db_labels.append(f"{ds.get('id', 'source')} ({ds.get('type', 'db')})")
+    db_summary = ", ".join(db_labels) if db_labels else "No datasource configured"
+
     webapp_path = root / "webapp.py"
     webapp_code = f'''"""Local conversational web app for {agent_name}, using Local AgentFrontier MCP + Trace UX."""
 from __future__ import annotations
@@ -656,26 +676,56 @@ def run_agent_via_mcp(question: str) -> tuple[str, list[dict]]:
 HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><title>{agent_name} · Local Chat</title>
 <style>
-body{{font-family:Segoe UI,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;display:flex;flex-direction:column;height:100vh}}
+body{{font-family:Inter,Segoe UI,sans-serif;background:#090d16;color:#e2e8f0;margin:0;display:flex;flex-direction:column;height:100vh}}
 header{{padding:14px 24px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}
-.badge{{background:#1e293b;border:1px solid #334155;padding:4px 10px;border-radius:999px;font-size:12px;color:#38bdf8}}
-#chat{{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:14px}}
-.msg{{max-width:78%;padding:12px 16px;border-radius:12px;line-height:1.45;white-space:pre-wrap}}
+.title{{font-size:15px;font-weight:700;color:#f8fafc}}
+.sub{{font-size:12px;color:#94a3b8;margin-top:2px}}
+.badges{{display:flex;gap:8px;flex-wrap:wrap}}
+.badge{{background:#1e293b;border:1px solid #334155;padding:5px 11px;border-radius:999px;font-size:12px;color:#38bdf8}}
+.badge.db{{color:#34d399;border-color:#065f46;background:#064e3b33}}
+.badge.mcp{{color:#a78bfa;border-color:#4c1d95;background:#2e106533}}
+#chat{{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:14px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box}}
+.welcome{{background:#111827;border:1px solid #1f2937;border-radius:14px;padding:18px 20px}}
+.welcome h3{{margin:0 0 6px;font-size:15px;color:#f8fafc}}
+.welcome p{{margin:0 0 12px;font-size:13px;color:#94a3b8}}
+.chips{{display:flex;gap:8px;flex-wrap:wrap}}
+.chip{{background:#1e293b;border:1px solid #334155;color:#cbd5e1;padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}}
+.chip:hover{{border-color:#38bdf8;color:#38bdf8}}
+.msg{{max-width:82%;padding:12px 16px;border-radius:12px;line-height:1.5;white-space:pre-wrap;font-size:14px}}
 .u{{align-self:flex-end;background:#1d4ed8;color:#fff}}
-.b{{align-self:flex-start;background:#1e293b;border:1px solid #334155}}
-details.trace{{margin-top:8px;font-size:12px;color:#94a3b8;background:#0b1120;border:1px solid #1e293b;border-radius:8px;padding:6px 10px}}
+.b{{align-self:flex-start;background:#111827;border:1px solid #1f2937}}
+details.trace{{margin-top:10px;font-size:12px;color:#94a3b8;background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:6px 10px}}
+details.trace summary{{cursor:pointer;color:#38bdf8;font-weight:600}}
 details.trace pre{{margin:6px 0 0;white-space:pre-wrap;color:#cbd5e1;font-size:11.5px}}
-form{{display:flex;gap:10px;padding:16px 24px;background:#0f172a;border-top:1px solid #1e293b}}
-input{{flex:1;padding:12px;border-radius:10px;border:1px solid #334155;background:#020617;color:#f8fafc;font-size:15px}}
-button{{padding:12px 22px;border-radius:10px;border:none;background:#38bdf8;color:#020617;font-weight:700;cursor:pointer}}
+.bar{{background:#0f172a;border-top:1px solid #1e293b;padding:14px 24px}}
+form{{display:flex;gap:10px;max-width:980px;margin:0 auto}}
+input{{flex:1;padding:12px 14px;border-radius:10px;border:1px solid #334155;background:#020617;color:#f8fafc;font-size:14px}}
+button.send{{padding:12px 22px;border-radius:10px;border:none;background:#38bdf8;color:#020617;font-weight:700;cursor:pointer}}
 </style></head>
 <body>
 <header>
-  <div><strong>{agent_name}</strong> · Local AgentFrontier Web App</div>
-  <div><span class="badge">Model: {llm_provider} / {llm_model}</span> <span class="badge">MCP: http://127.0.0.1:{mcp_port}/mcp</span></div>
+  <div>
+    <div class="title">{agent_name} · AgentFrontier™ Local Studio</div>
+    <div class="sub">Governed NL2SQL, PII Masking &amp; Semantic Cache over Local MCP</div>
+  </div>
+  <div class="badges">
+    <span class="badge">Model: {llm_provider} / {llm_model}</span>
+    <span class="badge db">Database: {db_summary}</span>
+    <span class="badge mcp">MCP: http://127.0.0.1:{mcp_port}/mcp</span>
+  </div>
 </header>
-<div id="chat"></div>
-<form id="f"><input id="q" placeholder="Ask your governed database agent..." required /><button>Send</button></form>
+<div id="chat">
+  <div class="welcome">
+    <h3>Connected to {db_summary}</h3>
+    <p>Every question runs through your Local AgentFrontier MCP server (<code>list_sources</code> → <code>generate_sql</code> → <code>run_query</code>) using <strong>{llm_provider} / {llm_model}</strong> with governance policies enforced.</p>
+    <div class="chips">
+      <button class="chip" onclick="sendPrompt('List all available tables and columns')">List all tables</button>
+      <button class="chip" onclick="sendPrompt('Show top 5 records')">Show top 5 records</button>
+      <button class="chip" onclick="sendPrompt('Analyze key risks and summarize findings')">Analyze risks</button>
+    </div>
+  </div>
+</div>
+<div class="bar"><form id="f"><input id="q" placeholder="Ask your governed database agent..." required /><button class="send">Send</button></form></div>
 <script>
 const chat=document.getElementById("chat"), q=document.getElementById("q");
 function add(txt,cls,trace){{
@@ -686,13 +736,17 @@ function add(txt,cls,trace){{
     const pre=document.createElement("pre"); pre.textContent=JSON.stringify(trace,null,2);
     det.appendChild(sum); det.appendChild(pre); d.appendChild(det);
   }}
-  chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
+  chat.appendChild(d); chat.scrollTop=chat.scrollHeight; return d;
 }}
-document.getElementById("f").onsubmit=async(e)=>{{
-  e.preventDefault(); const msg=q.value.trim(); if(!msg) return; q.value=""; add(msg,"u");
-  const r=await fetch("/chat",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{message:msg}})}});
-  const j=await r.json(); add(j.reply||JSON.stringify(j,null,2),"b",j.trace);
-}};
+async function sendPrompt(text){{
+  const msg=(text||q.value).trim(); if(!msg) return; q.value=""; add(msg,"u");
+  const wait=add("Running governed MCP tools...","b");
+  try{{
+    const r=await fetch("/chat",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{message:msg}})}});
+    const j=await r.json(); wait.remove(); add(j.reply||JSON.stringify(j,null,2),"b",j.trace);
+  }}catch(err){{ wait.textContent="Error: "+err; }}
+}}
+document.getElementById("f").onsubmit=(e)=>{{e.preventDefault(); sendPrompt();}};
 </script></body></html>"""
 
 
