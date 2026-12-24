@@ -545,6 +545,7 @@ def deploy_local_webapp(
     mcp_port: int = 8765,
     web_port: int = 8500,
     start_mcp: bool = False,
+    start_webapp: bool | None = None,
 ) -> dict[str, Any]:
     """Generate a local conversational web app + local AgentFrontier MCP binding."""
     root = Path(agent_dir).resolve()
@@ -644,6 +645,37 @@ if __name__ == "__main__":
                 mcp_health_detail = str(exc)
                 time.sleep(0.5)
 
+    webapp_url = f"http://127.0.0.1:{web_port}"
+    should_start_web = start_mcp if start_webapp is None else bool(start_webapp)
+    webapp_pid: int | None = None
+    webapp_health = "not_started"
+    webapp_log = root / "deployments" / "webapp.log"
+    if should_start_web:
+        import sys as _sys
+        webapp_log.parent.mkdir(parents=True, exist_ok=True)
+        log_fh = open(webapp_log, "w", encoding="utf-8")
+        popen_kw: dict[str, Any] = {"cwd": str(root), "stdout": log_fh, "stderr": log_fh}
+        if os.name == "nt":
+            popen_kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        else:
+            popen_kw["start_new_session"] = True
+        proc_web = subprocess.Popen([_sys.executable, str(webapp_path)], **popen_kw)
+        webapp_pid = proc_web.pid
+        webapp_health = "failed"
+        import urllib.request
+        for _ in range(10):
+            if proc_web.poll() is not None:
+                break
+            try:
+                with urllib.request.urlopen(webapp_url, timeout=2) as wr:
+                    if wr.status == 200:
+                        webapp_health = "ok"
+                        break
+            except Exception:
+                time.sleep(0.5)
+
+    stop_web_cmd = f"taskkill /PID {webapp_pid} /F" if (webapp_pid and os.name == "nt") else (f"kill {webapp_pid}" if webapp_pid else "Press Ctrl+C in the web app terminal")
+
     return {
         "deployment_id": f"local_dep_{agent_name}",
         "platform": "local_webapp",
@@ -651,7 +683,10 @@ if __name__ == "__main__":
         "status": "deployed",
         "project_dir": str(root),
         "webapp_file": str(webapp_path),
-        "webapp_url": f"http://127.0.0.1:{web_port}",
+        "webapp_url": webapp_url,
+        "webapp_pid": webapp_pid,
+        "webapp_health": webapp_health,
+        "webapp_log": str(webapp_log),
         "mcp_url": mcp_info.get("mcp_url", mcp_url),
         "mcp_health_url": mcp_health_url,
         "mcp_health": mcp_health,
@@ -661,6 +696,7 @@ if __name__ == "__main__":
         "mcp_stop_cmd": "agentfrontier stop",
         "mcp_status_cmd": "agentfrontier status",
         "webapp_start_cmd": f'python "{webapp_path}"',
+        "webapp_stop_cmd": stop_web_cmd,
     }
 
 

@@ -772,7 +772,7 @@ def test_deploy_local_webapp_start_mcp_uses_local_mcp(tmp_path, monkeypatch):
 
     called = {}
     monkeypatch.setattr(lm, "start_local_mcp", lambda **kw: (called.update(kw), {"mcp_url": "http://127.0.0.1:8765/mcp", "running": True})[1])
-    res = cp.deploy_local_webapp(proj, start_mcp=True, mcp_port=8765)
+    res = cp.deploy_local_webapp(proj, start_mcp=True, start_webapp=False, mcp_port=8765)
     assert called["project_dir"] == proj.resolve()
     assert res["mcp_url"] == "http://127.0.0.1:8765/mcp"
     assert res["mcp_health"] in ("ok", "failed")

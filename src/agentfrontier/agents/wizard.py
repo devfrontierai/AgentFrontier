@@ -932,9 +932,9 @@ def run_agent_wizard(
         if env_mode == "local":
             trigger = _ask("Deploy locally (local MCP service + local web app)? (y/n)", "y", input_fn=input_fn)
             if trigger.lower().startswith("y"):
-                start_mcp = _ask("Start local MCP service in background now? (y/n)", "n", input_fn=input_fn).lower().startswith("y")
+                start_mcp = _ask("Start local MCP service & Web App in background now? (y/n)", "y", input_fn=input_fn).lower().startswith("y")
                 emit("  -> Configuring local MCP service & generating conversational web app...")
-                deploy_out = af.deploy_local_webapp(agent_dir, start_mcp=start_mcp)
+                deploy_out = af.deploy_local_webapp(agent_dir, start_mcp=start_mcp, start_webapp=start_mcp)
                 dep_dir = agent_path / "deployments"
                 dep_dir.mkdir(parents=True, exist_ok=True)
                 res_file = dep_dir / "deployment_result.json"
@@ -948,8 +948,9 @@ def run_agent_wizard(
                     f"  Project Dir   : {deploy_out.get('project_dir', agent_path.resolve())}\n"
                     f"  Web App File  : {deploy_out.get('webapp_file')}\n"
                     f"  Web App URL   : {deploy_out.get('webapp_url')}\n"
+                    f"  Web App Health: {deploy_out.get('webapp_health', 'not_started')} (PID: {deploy_out.get('webapp_pid') or '-'})\n"
                     f"  Start Web App : {deploy_out.get('webapp_start_cmd')}\n"
-                    "  Stop Web App  : Press Ctrl+C in the web app terminal\n"
+                    f"  Stop Web App  : {deploy_out.get('webapp_stop_cmd', 'Press Ctrl+C in the web app terminal')}\n"
                     f"  Local MCP URL : {deploy_out.get('mcp_url')}\n"
                     f"  MCP Health    : {deploy_out.get('mcp_health', 'not_started')} ({deploy_out.get('mcp_health_url', '')})\n"
                     f"  Start MCP     : {deploy_out.get('mcp_start_cmd')}\n"
