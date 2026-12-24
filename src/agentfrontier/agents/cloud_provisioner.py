@@ -623,20 +623,44 @@ if __name__ == "__main__":
 '''
     webapp_path.write_text(webapp_code, encoding="utf-8")
 
-    mcp_info: dict[str, Any] = {"mcp_url": f"http://127.0.0.1:{mcp_port}/mcp", "running": False}
+    mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
+    mcp_health_url = f"http://127.0.0.1:{mcp_port}/health"
+    mcp_info: dict[str, Any] = {"mcp_url": mcp_url, "running": False}
+    mcp_health = "not_started"
+    mcp_health_detail = ""
     if start_mcp:
         from .local_mcp import start_local_mcp
+        import urllib.request
         mcp_info = start_local_mcp(port=mcp_port, project_dir=root)
+        mcp_health = "failed"
+        for _ in range(5):
+            try:
+                with urllib.request.urlopen(mcp_health_url, timeout=2) as hr:
+                    if hr.status == 200:
+                        mcp_health = "ok"
+                        mcp_health_detail = hr.read().decode("utf-8", errors="ignore")
+                        break
+            except Exception as exc:
+                mcp_health_detail = str(exc)
+                time.sleep(0.5)
 
     return {
         "deployment_id": f"local_dep_{agent_name}",
         "platform": "local_webapp",
         "agent_type": agent_type,
         "status": "deployed",
+        "project_dir": str(root),
         "webapp_file": str(webapp_path),
         "webapp_url": f"http://127.0.0.1:{web_port}",
-        "mcp_url": mcp_info.get("mcp_url", f"http://127.0.0.1:{mcp_port}/mcp"),
-        "mcp_running": bool(mcp_info.get("running", False)),
+        "mcp_url": mcp_info.get("mcp_url", mcp_url),
+        "mcp_health_url": mcp_health_url,
+        "mcp_health": mcp_health,
+        "mcp_health_detail": mcp_health_detail,
+        "mcp_running": bool(mcp_info.get("running", False)) or mcp_health == "ok",
+        "mcp_start_cmd": f'agentfrontier start --dir "{root}" --port {mcp_port}',
+        "mcp_stop_cmd": "agentfrontier stop",
+        "mcp_status_cmd": "agentfrontier status",
+        "webapp_start_cmd": f'python "{webapp_path}"',
     }
 
 
