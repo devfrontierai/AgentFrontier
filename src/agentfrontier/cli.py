@@ -74,7 +74,7 @@ Commands
   start [--dir <agent_dir>] [--connection <conn.json> ...] [--policy <policy.json>] [--host 127.0.0.1] [--port 8000] [--auth none|api_key|entra|multi]
   stop                                stop the running local AgentFrontier MCP server
   status                              check status of the local AgentFrontier MCP server
-  docs [--open]                       print local browser URL for HTML documentation (and optionally open it)
+  docs [--open] [--pdf]               print local browser URL for HTML docs or Quick Guide PDF; --open launches it
   wizard                              interactive 3-step wizard: pick sample DBs, design agent + governance, and deploy
   create agent <name> <description> [-t <template>] [-auth entra|api_key|oauth2|none]
       [--agent-type conversational|autonomous] [-d <dir>]
@@ -93,6 +93,11 @@ Commands
 Options
   --definitions <dir>                 extra definitions or overlays (repeatable)
   --drivers <dir>                     Java edition only (JDBC driver jars); accepted and ignored here
+
+Local Documentation
+  agentfrontier docs --open           open interactive HTML documentation in your default browser
+  agentfrontier docs --open --pdf     open the Quick Developer Guide PDF
+  agentfrontier docs                  print local file paths and browser URLs as JSON
 """
 
 
@@ -783,12 +788,15 @@ def _docs_cmd(opts: dict[str, list[str]]) -> int:
     html_path = pkg_docs if pkg_docs.exists() else repo_docs
     pdf_path = html_path.parent / "AgentFrontier_Quick_Developer_Guide.pdf"
     browser_url = html_path.resolve().as_uri()
+    pdf_url = pdf_path.resolve().as_uri() if pdf_path.exists() else ""
     if "open" in opts:
-        webbrowser.open(browser_url)
+        target = pdf_url if ("pdf" in opts and pdf_url) else browser_url
+        webbrowser.open(target)
     _print({
         "html_docs": str(html_path.resolve()),
         "browser_url": browser_url,
         "pdf_guide": str(pdf_path.resolve()) if pdf_path.exists() else "",
+        "pdf_url": pdf_url,
     })
     return 0
 
@@ -901,12 +909,15 @@ def _docs_cmd(opts: dict[str, list[str]]) -> int:
     html_path = pkg_docs if pkg_docs.exists() else repo_docs
     pdf_path = html_path.parent / "AgentFrontier_Quick_Developer_Guide.pdf"
     browser_url = html_path.resolve().as_uri()
+    pdf_url = pdf_path.resolve().as_uri() if pdf_path.exists() else ""
     if "open" in opts:
-        webbrowser.open(browser_url)
+        target = pdf_url if ("pdf" in opts and pdf_url) else browser_url
+        webbrowser.open(target)
     _print({
         "html_docs": str(html_path.resolve()),
         "browser_url": browser_url,
         "pdf_guide": str(pdf_path.resolve()) if pdf_path.exists() else "",
+        "pdf_url": pdf_url,
     })
     return 0
 
@@ -1043,12 +1054,15 @@ def _docs_cmd(opts: dict[str, list[str]]) -> int:
     html_path = pkg_docs if pkg_docs.exists() else repo_docs
     pdf_path = html_path.parent / "AgentFrontier_Quick_Developer_Guide.pdf"
     browser_url = html_path.resolve().as_uri()
+    pdf_url = pdf_path.resolve().as_uri() if pdf_path.exists() else ""
     if "open" in opts:
-        webbrowser.open(browser_url)
+        target = pdf_url if ("pdf" in opts and pdf_url) else browser_url
+        webbrowser.open(target)
     _print({
         "html_docs": str(html_path.resolve()),
         "browser_url": browser_url,
         "pdf_guide": str(pdf_path.resolve()) if pdf_path.exists() else "",
+        "pdf_url": pdf_url,
     })
     return 0
 
