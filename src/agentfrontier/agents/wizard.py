@@ -39,6 +39,15 @@ def _confirm_ctrl_c_exit(reader: Callable[[str], str]) -> bool:
     return not ans or ans.startswith("y")
 
 
+def _normalize_sslmode(val: str, default: str = "disable") -> str:
+    v = (val or "").strip().lower()
+    if v in ("no", "off", "false", "0", "none", "disable"):
+        return "disable"
+    if v in ("yes", "on", "true", "1", "require"):
+        return "require"
+    return v or default
+
+
 def _ask(
     prompt: str,
     default: str = "",
@@ -265,7 +274,10 @@ def _prompt_own_datasource(
         props["database"] = _ask("Database Name", "app_db", input_fn=input_fn)
         props["user"] = _ask("Database Username", "postgres" if ds_type == "postgresql" else "admin", input_fn=input_fn)
         if ds_type == "postgresql":
-            props["sslmode"] = _ask("PostgreSQL sslmode", "prefer" if env_mode == "local" else "require", input_fn=input_fn)
+            if env_mode == "local":
+                props["sslmode"] = "disable"
+            else:
+                props["sslmode"] = _normalize_sslmode(_ask("PostgreSQL sslmode (require|prefer|disable)", "require", input_fn=input_fn), "require")
         if env_mode == "cloud":
             emit("\n" + keyvault_setup_instructions(cloud) + "\n")
             keyvault_url = _ask("Key Vault / Secret Manager URI (leave blank to enter password)", "", input_fn=input_fn)
@@ -576,7 +588,7 @@ def run_agent_wizard(
                     pg_password_secret = prov["password_secret"]
                     pg_sslmode = prov["sslmode"]
                 else:
-                    pg_host, pg_port, pg_user, pg_raw_password, pg_sslmode = "localhost", 5432, "postgres", "", "prefer"
+                    pg_host, pg_port, pg_user, pg_raw_password, pg_sslmode = "localhost", 5432, "postgres", "", "disable"
                 for dom in selected_domains:
                     db_name = SAMPLE_DOMAINS[dom]["default_db"]
                     emit(f"  Seeding PostgreSQL sample DB '{dom}'...")
@@ -647,7 +659,7 @@ def run_agent_wizard(
                 pg_host = "localhost"
                 pg_port = 5432
                 pg_user = "postgres" if env_mode == "local" else "pgadmin"
-                pg_sslmode = "prefer" if env_mode == "local" else "require"
+                pg_sslmode = "disable" if env_mode == "local" else "require"
                 pg_raw_password = ""
 
                 if not has_pg and env_mode == "cloud":
@@ -704,7 +716,10 @@ def run_agent_wizard(
                     pg_host = _ask("PostgreSQL Host", "localhost" if env_mode == "local" else "your-pg-server.postgres.database.azure.com", input_fn=input_fn)
                     pg_port = int(_ask("PostgreSQL Port", "5432", input_fn=input_fn))
                     pg_user = _ask("PostgreSQL Username", pg_user, input_fn=input_fn)
-                    pg_sslmode = _ask("PostgreSQL sslmode", pg_sslmode, input_fn=input_fn)
+                    if env_mode == "local":
+                        pg_sslmode = "disable"
+                    else:
+                        pg_sslmode = _normalize_sslmode(_ask("PostgreSQL sslmode (require|prefer|disable)", pg_sslmode, input_fn=input_fn), pg_sslmode)
                     if env_mode == "cloud":
                         emit("\n" + keyvault_setup_instructions(cloud) + "\n")
                         keyvault_url = _ask("Key Vault / Secret Manager URI (leave blank to use password)", "", input_fn=input_fn)
