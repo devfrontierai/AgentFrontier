@@ -846,6 +846,13 @@ def run_agent_wizard(
                 llm_provider = _ask("Local / API-key LLM provider (mock|openai|claude|gemini)", "mock", input_fn=input_fn)
                 default_m = "mock-analyst" if llm_provider == "mock" else ("gpt-4o-mini" if llm_provider == "openai" else ("gemini-2.5-flash" if llm_provider == "gemini" else "claude-3-5-sonnet-20241022"))
                 llm_model = _ask("LLM model name", default_m, input_fn=input_fn)
+                if llm_provider.lower() != "mock":
+                    env_map = {"openai": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+                    env_var = env_map.get(llm_provider.lower(), "AGENTFRONTIER_LLM_API_KEY")
+                    llm_key = _ask_secret(f"{llm_provider.upper()} API Key ({env_var})", os.environ.get(env_var, ""), input_fn=input_fn)
+                    if llm_key:
+                        os.environ[env_var] = llm_key
+                        state["llm_api_key_env"] = env_var
 
             task_spec = _ask(
                 "What do you want your agent to do with this data?",

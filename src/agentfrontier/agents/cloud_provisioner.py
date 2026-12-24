@@ -618,8 +618,8 @@ if __name__ == "__main__":
 
     mcp_info: dict[str, Any] = {"mcp_url": f"http://127.0.0.1:{mcp_port}/mcp", "running": False}
     if start_mcp:
-        from .mcp_local import start_local_mcp
-        mcp_info = start_local_mcp(port=mcp_port, spec_or_dir=root)
+        from .local_mcp import start_local_mcp
+        mcp_info = start_local_mcp(port=mcp_port, project_dir=root)
 
     return {
         "deployment_id": f"local_dep_{agent_name}",

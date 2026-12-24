@@ -759,3 +759,19 @@ def test_core_kg_mcp_tools_and_cli_commands(tmp_path, monkeypatch, capsys):
         assert main(cli_args) == 0
         out_txt = capsys.readouterr().out
         assert json.loads(out_txt) is not None
+
+
+def test_deploy_local_webapp_start_mcp_uses_local_mcp(tmp_path, monkeypatch):
+    from agentfrontier.agents import cloud_provisioner as cp
+    from agentfrontier.agents import local_mcp as lm
+
+    proj = tmp_path / "local-app"
+    proj.mkdir()
+    (proj / "agent.spec.json").write_text(json.dumps({"name": "local-app"}), encoding="utf-8")
+    (proj / "config.json").write_text(json.dumps({"data_sources": []}), encoding="utf-8")
+
+    called = {}
+    monkeypatch.setattr(lm, "start_local_mcp", lambda **kw: (called.update(kw), {"mcp_url": "http://127.0.0.1:8765/mcp", "running": True})[1])
+    res = cp.deploy_local_webapp(proj, start_mcp=True, mcp_port=8765)
+    assert called["project_dir"] == proj.resolve()
+    assert res["mcp_url"] == "http://127.0.0.1:8765/mcp"
