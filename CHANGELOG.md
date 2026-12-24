@@ -5,6 +5,15 @@ Versions follow semantic versioning. Each release names the spec tag it implemen
 
 ## Unreleased
 
+## 0.6.4 (2026-12-24): Cross-RG Container Apps Reuse, Local Studio UX & PDF/CLI Docs Polish
+
+Implements **spec-v1.11.0**.
+
+* **Cross-RG & Subscription-Wide Azure Container Apps Environment Reuse:** Added `list_azure_containerapp_envs()` and `_resolve_containerapp_env()` in `mcp_deploy.py` supporting `--containerapp-env-rg`, full ARM resource IDs, automatic cross-RG discovery, subscription-wide fallback when the target resource group has no environment, quota-exceeded (`MaxNumberOfGlobalEnvironmentsInSubExceeded`) guidance, and cleanup protection (`pre_existing_envs`) so shared environments are never deleted.
+* **Wizard Container Apps Environment Selection:** In Step 3 (Azure), the wizard now lists existing Container Apps Environments in the subscription and defaults to reusing one.
+* **Local Studio Web App & Wizard UX:** Skipped unnecessary auth prompt in `local` mode, added Model/Database/MCP header badges, welcome card with clickable quick-query chips, Agent Trace, and AgentFrontier™ branding, links, and local-agent disclaimer.
+* **Documentation & PDF Fix:** Fixed dark-slate code block rendering in `AgentFrontier_Quick_Developer_Guide.pdf`, added `agentfrontier docs --open --pdf`, and documented local doc commands in `agentfrontier --help`.
+
 ## 0.6.3 (2026-12-23): Knowledge-Graph Core MCP Tools/CLI, Entra ID Foundry Auth & Clean Packaging
 
 Implements **spec-v1.11.0**.
