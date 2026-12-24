@@ -346,26 +346,13 @@ def test_wizard_existing_project_inferred_state_and_delete(tmp_path):
         "legacy-gcp-agent",   # pick by name
         "delete",             # delete it
         "y",                  # cleanup cloud resources
-        "y",                  # delete local project folder
-        "fresh-local-agent",  # create new after deleting
-        str(tmp_path / "fresh-local-agent"),
-        "local",
-        "own",
-        "sqlite",
-        "local_db",
-        str(tmp_path / "fresh.db"),
-        "mock",
-        "mock-analyst",
-        "Local Q&A",
-        "conversational",
-        "none",
-        "",
-        "n",                  # skip deploy
+        "y",                  # delete local project folder -> wizard exits cleanly
     ])
     buf = io.StringIO()
     res = run_agent_wizard(input_fn=lambda _p: next(answers), output_stream=buf, projects_root=tmp_path, dry_run=True)
     assert not legacy_dir.exists()
-    assert res["agent_name"] == "fresh-local-agent"
+    assert res["agent_name"] == "legacy-gcp-agent"
+    assert res["deleted_local"] is True
 
 
 def test_cleanup_sample_cloud_sql_and_preserve_own(tmp_path, monkeypatch):

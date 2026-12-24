@@ -395,6 +395,13 @@ def run_agent_wizard(
                     if del_local:
                         shutil.rmtree(chosen["dir"], ignore_errors=True)
                         emit(f"  -> Deleted local project '{chosen['name']}' ({chosen['dir']}).")
+                        return {
+                            "env_mode": chosen.get("env_mode", "cloud"),
+                            "cloud": chosen.get("cloud", "azure"),
+                            "agent_dir": str(Path(chosen["dir"]).resolve()),
+                            "agent_name": chosen["name"],
+                            "deleted_local": True,
+                        }
                     else:
                         st_keep = dict(chosen["state"])
                         st_keep["completed_step"] = min(2, int(st_keep.get("completed_step", 2)))
