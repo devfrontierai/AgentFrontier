@@ -776,3 +776,58 @@ def test_deploy_local_webapp_start_mcp_uses_local_mcp(tmp_path, monkeypatch):
     local_gem = cp.estimate_monthly_cost("local", llm_provider="gemini", model="gemini-2.5-flash")
     assert local_gem["total_min_usd"] == 1.0 and local_gem["total_max_usd"] == 10.0
     assert all("Azure" not in i["component"] and "Foundry" not in i["component"] for i in local_gem["items"])
+
+
+def test_cross_rg_containerapp_env_resolution_and_cleanup_preservation(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import subprocess
+    from agentfrontier.agents import mcp_deploy as md
+
+    env_id = "/subscriptions/5ef7f614-25b2-4096-93df-f3e2803b07e4/resourceGroups/rg-ai-learning-prerak/providers/Microsoft.App/managedEnvironments/cae-healthsure-eastus2"
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, *args, **kwargs):
+        calls.append(list(cmd))
+        joined = " ".join(cmd)
+        if "containerapp env show" in joined:
+            if "rg-ai-learning-prerak" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"id": env_id, "location": "East US 2"}), "")
+            return subprocess.CompletedProcess(cmd, 1, "", "ResourceNotFound")
+        if "containerapp env list" in joined and "-g" not in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0,
+                json.dumps([{"name": "cae-healthsure-eastus2", "rg": "rg-ai-learning-prerak", "id": env_id, "location": "East US 2"}]),
+                "",
+            )
+        if "containerapp env list" in joined and "-g" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "[]", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(md.subprocess, "run", fake_run)
+
+    # 1. Cross-RG by name without explicit containerapp_env_rg (auto-discovers rg-ai-learning-prerak)
+    r1 = md._resolve_containerapp_env("az", "rg-agentfrontier-cus", containerapp_env="cae-healthsure-eastus2")
+    assert r1["resource_group"] == "rg-ai-learning-prerak"
+    assert r1["id"] == env_id
+    assert r1["pre_existing"] is True
+
+    # 2. Cross-RG with explicit containerapp_env_rg
+    r2 = md._resolve_containerapp_env("az", "rg-agentfrontier-cus", containerapp_env="cae-healthsure-eastus2", containerapp_env_rg="rg-ai-learning-prerak")
+    assert r2["id"] == env_id and r2["pre_existing"] is True
+
+    # 3. Full ARM resource ID
+    r3 = md._resolve_containerapp_env("az", "rg-agentfrontier-cus", containerapp_env=env_id)
+    assert r3["name"] == "cae-healthsure-eastus2" and r3["resource_group"] == "rg-ai-learning-prerak"
+
+    # 4. Omitted env when target RG has none -> falls back to subscription-wide env
+    r4 = md._resolve_containerapp_env("az", "rg-agentfrontier-cus", default_name="ecommerce-orders-agent-mcp-env")
+    assert r4["name"] == "cae-healthsure-eastus2" and r4["resource_group"] == "rg-ai-learning-prerak" and r4["pre_existing"] is True
+
+    # 5. Cleanup skips pre_existing_envs
+    dep_dir = tmp_path / "deployments"
+    dep_dir.mkdir(parents=True, exist_ok=True)
+    (dep_dir / ".af_provisioned.json").write_text(json.dumps({"pre_existing_envs": ["ecommerce-orders-agent-mcp-env"]}), encoding="utf-8")
+    calls.clear()
+    monkeypatch.setattr(md, "_find_az", lambda: "az")
+    md.delete_dedicated_mcp_container_app(agent_name="ecommerce-orders-agent", resource_group="rg-agentfrontier-cus", deployments_dir=dep_dir)
+    assert not any("containerapp env delete" in " ".join(c) for c in calls)

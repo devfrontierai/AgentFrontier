@@ -85,9 +85,9 @@ Commands
   delete datasource <dir> --id <id1> [--id <id2> ...]
   add task <dir> "<english spec>"     or --file <spec_file> (auto-plans single vs multi-agent orchestration)
   add governance <dir> [--policy <file.json> | --policy-endpoint <url>]
-  deploy-mcp <dir> --resource-group <rg> [--acr-name <acr>] [--containerapp-env <env>] [--dry-run]
+  deploy-mcp <dir> --resource-group <rg> [--acr-name <acr>] [--containerapp-env <env>] [--containerapp-env-rg <rg>] [--dry-run]
   deploy <dir> [--platform microsoft_foundry|...] [--env dev|staging|prod] [--endpoint <url>]
-      [--resource-group <rg>] [--acr-name <acr>] [--containerapp-env <env>] [--dry-run]
+      [--resource-group <rg>] [--acr-name <acr>] [--containerapp-env <env>] [--containerapp-env-rg <rg>] [--dry-run]
   uninstall <dir> [--endpoint <url>] [--api-key <key>] [--resource-group <rg>] [--delete-local] [--dry-run]
 
 Options
@@ -892,6 +892,7 @@ def _deploy_mcp_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
         resource_group=_opt(opts, "resource-group"),
         acr_name=_opt(opts, "acr-name"),
         containerapp_env=_opt(opts, "containerapp-env"),
+        containerapp_env_rg=_opt(opts, "containerapp-env-rg"),
         environment=_opt(opts, "env", default="prod") or "prod",
         keyvault_url=_opt(opts, "keyvault-url"),
         endpoint=_opt(opts, "endpoint"),
@@ -1020,6 +1021,7 @@ def _deploy_cmd(positional: list[str], opts: dict[str, list[str]]) -> int:
         azure_resource_group=_opt(opts, "resource-group"),
         acr_name=_opt(opts, "acr-name"),
         containerapp_env=_opt(opts, "containerapp-env"),
+        containerapp_env_rg=_opt(opts, "containerapp-env-rg"),
         auto_mcp="no-auto-mcp" not in opts,
         dry_run="dry-run" in opts,
     )

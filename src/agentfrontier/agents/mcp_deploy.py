@@ -180,6 +180,117 @@ def generate_dedicated_mcp_bundle(
     return out
 
 
+def list_azure_containerapp_envs(az_bin: str, resource_group: str | None = None) -> list[dict[str, str]]:
+    """List Azure Container Apps Managed Environments (in one RG or subscription-wide)."""
+    cmd = [az_bin, "containerapp", "env", "list"]
+    if resource_group:
+        cmd.extend(["-g", resource_group])
+    cmd.extend(["--query", "[].{name:name,rg:resourceGroup,id:id,location:location}", "-o", "json"])
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0 or not (proc.stdout or "").strip():
+        return []
+    try:
+        rows = json.loads(proc.stdout)
+        return [r for r in rows if isinstance(r, dict) and r.get("name") and r.get("id")]
+    except Exception:
+        return []
+
+
+def _resolve_containerapp_env(
+    az_bin: str,
+    resource_group: str,
+    *,
+    containerapp_env: str | None = None,
+    containerapp_env_rg: str | None = None,
+    default_name: str = "",
+) -> dict[str, Any]:
+    """Resolve an existing Container Apps Environment (same-RG, cross-RG, or full ARM ID)."""
+    raw_env = (containerapp_env or "").strip()
+    if raw_env.lower().startswith("/subscriptions/"):
+        m = re.search(
+            r"/resourceGroups/([^/]+)/providers/Microsoft\.App/managedEnvironments/([^/]+)",
+            raw_env,
+            re.IGNORECASE,
+        )
+        if not m:
+            raise RuntimeError(f"Invalid Container Apps Environment ARM ID: {raw_env}")
+        env_rg, env_name = m.group(1), m.group(2)
+        meta_proc = subprocess.run(
+            [az_bin, "containerapp", "env", "show", "-n", env_name, "-g", env_rg, "--query", "{id:id,location:location}", "-o", "json"],
+            capture_output=True, text=True, check=True,
+        )
+        meta = json.loads(meta_proc.stdout)
+        return {
+            "name": env_name,
+            "resource_group": env_rg,
+            "id": meta["id"],
+            "location": meta.get("location") or "eastus2",
+            "pre_existing": True,
+        }
+
+    if raw_env:
+        target_rg = (containerapp_env_rg or resource_group).strip()
+        meta_proc = subprocess.run(
+            [az_bin, "containerapp", "env", "show", "-n", raw_env, "-g", target_rg, "--query", "{id:id,location:location}", "-o", "json"],
+            capture_output=True, text=True, check=False,
+        )
+        if meta_proc.returncode == 0 and (meta_proc.stdout or "").strip():
+            meta = json.loads(meta_proc.stdout)
+            return {
+                "name": raw_env,
+                "resource_group": target_rg,
+                "id": meta["id"],
+                "location": meta.get("location") or "eastus2",
+                "pre_existing": True,
+            }
+        sub_envs = list_azure_containerapp_envs(az_bin)
+        if not containerapp_env_rg:
+            for item in sub_envs:
+                if item.get("name") == raw_env:
+                    return {
+                        "name": item["name"],
+                        "resource_group": item.get("rg") or target_rg,
+                        "id": item["id"],
+                        "location": item.get("location") or "eastus2",
+                        "pre_existing": True,
+                    }
+        avail = ", ".join(f"{e['name']} (rg={e.get('rg')})" for e in sub_envs) or "none"
+        raise RuntimeError(
+            f"Container Apps Environment '{raw_env}' not found in resource group '{target_rg}'. "
+            f"Available environments in subscription: {avail}."
+        )
+
+    rg_envs = list_azure_containerapp_envs(az_bin, resource_group=resource_group)
+    if rg_envs:
+        first = rg_envs[0]
+        return {
+            "name": first["name"],
+            "resource_group": first.get("rg") or resource_group,
+            "id": first["id"],
+            "location": first.get("location") or "eastus2",
+            "pre_existing": True,
+        }
+
+    sub_envs = list_azure_containerapp_envs(az_bin)
+    if sub_envs:
+        first = sub_envs[0]
+        return {
+            "name": first["name"],
+            "resource_group": first.get("rg") or resource_group,
+            "id": first["id"],
+            "location": first.get("location") or "eastus2",
+            "pre_existing": True,
+        }
+
+    return {
+        "name": default_name,
+        "resource_group": resource_group,
+        "id": "",
+        "location": "",
+        "pre_existing": False,
+    }
+
+
 def _deploy_via_blob_bundle(
     az_bin: str,
     bundle: Path,
@@ -187,9 +298,10 @@ def _deploy_via_blob_bundle(
     app_name: str,
     resource_group: str,
     containerapp_env: str | None,
+    containerapp_env_rg: str | None = None,
     env_args: list[str],
     keyvault_url: str | None,
-) -> None:
+) -> dict[str, Any]:
     """Fallback when ACR Tasks / local Docker are unavailable: deploy python:3.12-slim + Blob bundle."""
     # 1. Find storage account in resource_group
     sa_proc = subprocess.run(
@@ -266,26 +378,55 @@ def _deploy_via_blob_bundle(
     bundle_url = f"https://{sa_name}.blob.core.windows.net/{container}/{blob_name}?{sas_tok}"
     bundle_url_b64 = base64.b64encode(bundle_url.encode("utf-8")).decode("ascii")
 
-    # 4. Discover Container Apps environment ID & location
-    resolved_env_name = containerapp_env
-    if not resolved_env_name:
-        env_proc = subprocess.run(
-            [az_bin, "containerapp", "env", "list", "-g", resource_group, "--query", "[0].name", "-o", "tsv"],
+    # 4. Discover Container Apps environment ID & location (same-RG, cross-RG, or create if none)
+    env_info = _resolve_containerapp_env(
+        az_bin,
+        resource_group,
+        containerapp_env=containerapp_env,
+        containerapp_env_rg=containerapp_env_rg,
+        default_name=f"{app_name}-env",
+    )
+    env_id = env_info.get("id") or ""
+    location = env_info.get("location") or "eastus2"
+    if not env_id:
+        loc_proc = subprocess.run(
+            [az_bin, "group", "show", "-n", resource_group, "--query", "location", "-o", "tsv"],
             capture_output=True, text=True, check=False,
         )
-        resolved_env_name = (env_proc.stdout or "").strip() or f"{app_name}-env"
-
-    env_meta_proc = subprocess.run(
-        [
-            az_bin, "containerapp", "env", "show",
-            "-n", resolved_env_name, "-g", resource_group,
-            "--query", "{id:id,location:location}", "-o", "json",
-        ],
-        capture_output=True, text=True, check=True,
-    )
-    env_meta = json.loads(env_meta_proc.stdout)
-    env_id = env_meta["id"]
-    location = env_meta.get("location") or "eastus2"
+        env_loc = (loc_proc.stdout or "").strip() or "eastus2"
+        env_name = env_info["name"]
+        create_proc = subprocess.run(
+            [
+                az_bin, "containerapp", "env", "create",
+                "-n", env_name, "-g", resource_group, "--location", env_loc,
+                "--query", "{id:id,location:location}", "-o", "json",
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        if create_proc.returncode != 0:
+            err_msg = f"{create_proc.stdout or ''}\n{create_proc.stderr or ''}".strip()
+            if "MaxNumberOfGlobalEnvironmentsInSubExceeded" in err_msg:
+                sub_envs = list_azure_containerapp_envs(az_bin)
+                avail = ", ".join(f"{e['name']} (rg={e.get('rg')})" for e in sub_envs) or "none"
+                raise RuntimeError(
+                    f"Azure Managed Environment quota reached (MaxNumberOfGlobalEnvironmentsInSubExceeded). "
+                    f"Pass an existing environment via --containerapp-env <name> --containerapp-env-rg <rg>. "
+                    f"Available: {avail}"
+                )
+            raise subprocess.CalledProcessError(create_proc.returncode, create_proc.args, output=create_proc.stdout, stderr=create_proc.stderr)
+        created_meta = json.loads(create_proc.stdout)
+        env_id = created_meta["id"]
+        location = created_meta.get("location") or env_loc
+        env_info.update({"id": env_id, "location": location, "pre_existing": False})
+        prov_meta_file = bundle.parent / ".af_provisioned.json"
+        existing_meta = json.loads(prov_meta_file.read_text(encoding="utf-8")) if prov_meta_file.exists() else {}
+        existing_meta["containerapp_envs"] = sorted(set(existing_meta.get("containerapp_envs", [])) | {env_name})
+        prov_meta_file.write_text(json.dumps(existing_meta, indent=2), encoding="utf-8")
+    elif env_info.get("pre_existing"):
+        prov_meta_file = bundle.parent / ".af_provisioned.json"
+        existing_meta = json.loads(prov_meta_file.read_text(encoding="utf-8")) if prov_meta_file.exists() else {}
+        existing_meta["pre_existing_envs"] = sorted(set(existing_meta.get("pre_existing_envs", [])) | {env_info["name"]})
+        prov_meta_file.write_text(json.dumps(existing_meta, indent=2), encoding="utf-8")
 
     startup_py = (
         "import base64,os,subprocess,tarfile,urllib.request;"
@@ -373,6 +514,9 @@ def _deploy_via_blob_bundle(
             )
 
 
+    return env_info
+
+
 def _ensure_foundry_mcp_connection(
     az_bin: str,
     *,
@@ -448,6 +592,7 @@ def deploy_dedicated_mcp_container_app(
     resource_group: str,
     acr_name: str | None = None,
     containerapp_env: str | None = None,
+    containerapp_env_rg: str | None = None,
     environment: str = "prod",
     keyvault_url: str | None = None,
     foundry_endpoint: str | None = None,
@@ -517,8 +662,19 @@ def deploy_dedicated_mcp_container_app(
             "--env-vars", *env_args,
         ]
 
-    if containerapp_env:
-        cmd.extend(["--environment", containerapp_env])
+    resolved_env_info: dict[str, Any] | None = None
+    if containerapp_env or containerapp_env_rg:
+        resolved_env_info = _resolve_containerapp_env(
+            az_bin,
+            resource_group,
+            containerapp_env=containerapp_env,
+            containerapp_env_rg=containerapp_env_rg,
+            default_name=f"{app_name}-env",
+        )
+        if resolved_env_info.get("id"):
+            cmd.extend(["--environment", resolved_env_info["id"]])
+        elif containerapp_env:
+            cmd.extend(["--environment", containerapp_env])
 
     def _list_names(subcmd: list[str]) -> set[str]:
         p = subprocess.run([az_bin, *subcmd, "-g", resource_group, "--query", "[].name", "-o", "tsv"], capture_output=True, text=True, check=False)
@@ -531,12 +687,13 @@ def deploy_dedicated_mcp_container_app(
     if proc.returncode != 0:
         err_text = f"{proc.stdout or ''}\n{proc.stderr or ''}"
         if "TasksOperationsNotAllowed" in err_text or "docker" in err_text.lower() or not acr_name:
-            _deploy_via_blob_bundle(
+            resolved_env_info = _deploy_via_blob_bundle(
                 az_bin,
                 bundle,
                 app_name=app_name,
                 resource_group=resource_group,
                 containerapp_env=containerapp_env,
+                containerapp_env_rg=containerapp_env_rg,
                 env_args=env_args,
                 keyvault_url=keyvault_url,
             )
@@ -583,6 +740,9 @@ def deploy_dedicated_mcp_container_app(
         "mcp_project_connection_id": conn_id,
         "bundle_dir": str(bundle),
         "resource_group": resource_group,
+        "containerapp_env": (resolved_env_info or {}).get("name") or (containerapp_env or ""),
+        "containerapp_env_rg": (resolved_env_info or {}).get("resource_group") or (containerapp_env_rg or ""),
+        "containerapp_env_id": (resolved_env_info or {}).get("id") or "",
     }
 
 
@@ -699,19 +859,21 @@ def delete_dedicated_mcp_container_app(
     acr_list = list(prov_meta.get("container_registries") or [])
     law_list = list(prov_meta.get("log_analytics_workspaces") or [])
 
-    # 4. Container App Environment (<app_name>-env) before Log Analytics Workspace
+    # 4. Container App Environment (<app_name>-env) before Log Analytics Workspace (skip shared/pre-existing envs)
     env_name = f"{app_name}-env"
-    env_show = subprocess.run([az_bin, "containerapp", "env", "show", "--name", env_name, "--resource-group", resource_group], capture_output=True, text=True, check=False)
-    if env_show.returncode == 0:
-        log(f"  -> Deleting Container App Environment '{env_name}'...")
-        if _del_with_retry(
-            [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes"],
-            kind="containerapp_env",
-            name=env_name,
-            label=f"Deleting Container App Environment '{env_name}'",
-            attempts=2,
-        ):
-            cleaned_helpers.append(f"containerapp_env:{env_name}")
+    pre_existing_envs = set(prov_meta.get("pre_existing_envs") or [])
+    if env_name not in pre_existing_envs:
+        env_show = subprocess.run([az_bin, "containerapp", "env", "show", "--name", env_name, "--resource-group", resource_group], capture_output=True, text=True, check=False)
+        if env_show.returncode == 0:
+            log(f"  -> Deleting Container App Environment '{env_name}'...")
+            if _del_with_retry(
+                [az_bin, "containerapp", "env", "delete", "--name", env_name, "--resource-group", resource_group, "--yes"],
+                kind="containerapp_env",
+                name=env_name,
+                label=f"Deleting Container App Environment '{env_name}'",
+                attempts=2,
+            ):
+                cleaned_helpers.append(f"containerapp_env:{env_name}")
 
     # 5. Tracked Storage Account, Container Registry, and Log Analytics Workspace
     for sa in sa_list:

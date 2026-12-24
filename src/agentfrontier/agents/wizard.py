@@ -1047,6 +1047,34 @@ def run_agent_wizard(
                         else:
                             deploy_endpoint = _ask("Foundry endpoint hostname did not resolve. Enter valid Microsoft Foundry Project Endpoint", deploy_endpoint, input_fn=input_fn)
                     api_key = _ask_secret("Foundry API Key (blank to use 'az login' Entra ID token)", os.environ.get("AZURE_FOUNDRY_API_KEY", ""), input_fn=input_fn)
+                cae_name = str(state.get("containerapp_env") or "")
+                cae_rg = str(state.get("containerapp_env_rg") or "")
+                if not dry_run and cloud == "azure" and not cae_name:
+                    az_cli = shutil.which("az") or shutil.which("az.cmd") or shutil.which("az.CMD")
+                    if az_cli:
+                        try:
+                            from .mcp_deploy import list_azure_containerapp_envs
+
+                            envs = list_azure_containerapp_envs(az_cli)
+                            if envs:
+                                emit("\n  Existing Azure Container Apps Environments in subscription:")
+                                for idx, e in enumerate(envs, 1):
+                                    emit(f"    {idx}. {e['name']}  (rg: {e.get('rg')}, location: {e.get('location')})")
+                                pick = _ask(
+                                    "Select Container Apps Environment # to reuse, or 'new' to create one",
+                                    "1",
+                                    input_fn=input_fn,
+                                ).strip()
+                                if pick.isdigit() and 1 <= int(pick) <= len(envs):
+                                    chosen = envs[int(pick) - 1]
+                                    cae_name = chosen["name"]
+                                    cae_rg = chosen.get("rg") or ""
+                                    state["containerapp_env"] = cae_name
+                                    state["containerapp_env_rg"] = cae_rg
+                                    _save_state(agent_path, state)
+                                    emit(f"  -> Reusing Container Apps Environment '{cae_name}' in '{cae_rg}'.")
+                        except Exception:
+                            pass
                 dep = deploy_from_spec(
                     agent_dir,
                     platform=platform,
@@ -1055,6 +1083,8 @@ def run_agent_wizard(
                     api_key=api_key or None,
                     keyvault_url=keyvault_url or None,
                     azure_resource_group=azure_rg or None,
+                    containerapp_env=cae_name or None,
+                    containerapp_env_rg=cae_rg or None,
                     gcp_project=gcp_project or None,
                     location=region or None,
                     auto_mcp=True,
