@@ -853,6 +853,10 @@ def run_agent_wizard(
                     if llm_key:
                         os.environ[env_var] = llm_key
                         state["llm_api_key_env"] = env_var
+                        env_file = agent_path / ".env"
+                        existing_lines = [ln for ln in env_file.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith(f"{env_var}=")] if env_file.exists() else []
+                        existing_lines.append(f"{env_var}={llm_key}")
+                        env_file.write_text("\n".join(existing_lines) + "\n", encoding="utf-8")
 
             task_spec = _ask(
                 "What do you want your agent to do with this data?",
@@ -950,12 +954,18 @@ def run_agent_wizard(
                 )
                 from .cloud_provisioner import estimate_monthly_cost
 
+                _local_prov = ""
+                if (agent_path / "agent.spec.json").exists():
+                    try:
+                        _local_prov = str((json.loads((agent_path / "agent.spec.json").read_text(encoding="utf-8")).get("llm") or {}).get("provider") or "")
+                    except Exception:
+                        pass
                 cost = estimate_monthly_cost(
-                    cloud,
+                    "local",
                     model=str(state.get("model") or ""),
-                    provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
-                    db_sku=str(state.get("db_sku") or ""),
-                    has_cloud_mcp=True,
+                    llm_provider=_local_prov,
+                    provisioned_db=False,
+                    has_cloud_mcp=False,
                 )
                 emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
                 for item in cost["items"]:
@@ -1042,12 +1052,18 @@ def run_agent_wizard(
                 )
                 from .cloud_provisioner import estimate_monthly_cost
 
+                _local_prov = ""
+                if (agent_path / "agent.spec.json").exists():
+                    try:
+                        _local_prov = str((json.loads((agent_path / "agent.spec.json").read_text(encoding="utf-8")).get("llm") or {}).get("provider") or "")
+                    except Exception:
+                        pass
                 cost = estimate_monthly_cost(
-                    cloud,
+                    "local",
                     model=str(state.get("model") or ""),
-                    provisioned_db=bool(state.get("provisioned_by_agentfrontier")),
-                    db_sku=str(state.get("db_sku") or ""),
-                    has_cloud_mcp=True,
+                    llm_provider=_local_prov,
+                    provisioned_db=False,
+                    has_cloud_mcp=False,
                 )
                 emit("\n  Estimated Monthly Running Cost (USD/month, estimate only):")
                 for item in cost["items"]:

@@ -560,11 +560,18 @@ def deploy_local_webapp(
 from __future__ import annotations
 
 import json
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from agentfrontier.agents.templates import build_from_spec
 
 AGENT_DIR = Path(__file__).resolve().parent
+_env_file = AGENT_DIR / ".env"
+if _env_file.exists():
+    for _ln in _env_file.read_text(encoding="utf-8").splitlines():
+        if "=" in _ln and not _ln.strip().startswith("#"):
+            _k, _v = _ln.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
 af, target = build_from_spec(AGENT_DIR / "agent.spec.json")
 
 HTML = """<!doctype html>
@@ -920,13 +927,33 @@ def estimate_monthly_cost(
     cloud: str,
     *,
     model: str = "",
+    llm_provider: str = "",
     provisioned_db: bool = False,
     db_sku: str = "",
     has_cloud_mcp: bool = True,
 ) -> dict[str, Any]:
-    """Return an estimated monthly USD cost breakdown for running the deployed agent on Azure, GCP, or AWS."""
+    """Return an estimated monthly USD cost breakdown for running the deployed agent locally or on Azure, GCP, or AWS."""
+    raw_cloud = (cloud or "").strip().lower()
+    if raw_cloud == "local":
+        items: list[dict[str, Any]] = [
+            {"component": "Local Database + Local MCP + Web App", "min_usd": 0.0, "max_usd": 0.0, "note": "Runs locally (no cloud hosting charges)"},
+        ]
+        prov = (llm_provider or "").strip().lower()
+        if prov and prov != "mock":
+            items.append({
+                "component": f"Cloud LLM API ({prov}: {model or prov})",
+                "min_usd": 1.0,
+                "max_usd": 10.0,
+                "note": "Pay-as-you-go API tokens only (reduced by Semantic Cache)",
+            })
+        else:
+            items.append({"component": f"Local / Mock LLM ({model or 'mock-analyst'})", "min_usd": 0.0, "max_usd": 0.0, "note": "No external LLM API charges"})
+        total_min = round(sum(i["min_usd"] for i in items), 2)
+        total_max = round(sum(i["max_usd"] for i in items), 2)
+        return {"cloud": "local", "currency": "USD", "items": items, "total_min_usd": total_min, "total_max_usd": total_max}
+
     c = normalize_cloud(cloud) if cloud else "azure"
-    items: list[dict[str, Any]] = []
+    items = []
 
     if c == "azure":
         if provisioned_db:

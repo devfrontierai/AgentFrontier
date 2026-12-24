@@ -775,3 +775,10 @@ def test_deploy_local_webapp_start_mcp_uses_local_mcp(tmp_path, monkeypatch):
     res = cp.deploy_local_webapp(proj, start_mcp=True, mcp_port=8765)
     assert called["project_dir"] == proj.resolve()
     assert res["mcp_url"] == "http://127.0.0.1:8765/mcp"
+    assert ".env" in (proj / "webapp.py").read_text(encoding="utf-8")
+
+    local_mock = cp.estimate_monthly_cost("local", llm_provider="mock", model="mock-analyst")
+    assert local_mock["total_max_usd"] == 0.0
+    local_gem = cp.estimate_monthly_cost("local", llm_provider="gemini", model="gemini-2.5-flash")
+    assert local_gem["total_min_usd"] == 1.0 and local_gem["total_max_usd"] == 10.0
+    assert all("Azure" not in i["component"] and "Foundry" not in i["component"] for i in local_gem["items"])
