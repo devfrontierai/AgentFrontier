@@ -73,10 +73,11 @@ def _ask_secret(
 ) -> str:
     if input_fn is not None:
         return _ask(prompt, default, input_fn=input_fn)
+    # Use standard input() so Ctrl+V and right-click paste work reliably in Windows PowerShell/cmd.
     suffix = " [press Enter to use default]" if default else ""
     while True:
         try:
-            val = getpass.getpass(f"{prompt}{suffix}: ").strip()
+            val = input(f"{prompt}{suffix}: ").strip()
             return val or default
         except KeyboardInterrupt:
             if _confirm_ctrl_c_exit(lambda p: input(p)):
