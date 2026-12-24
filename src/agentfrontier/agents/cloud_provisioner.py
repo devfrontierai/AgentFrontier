@@ -555,16 +555,21 @@ def deploy_local_webapp(
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     agent_name = spec.get("name", "agentfrontier-local")
     agent_type = spec.get("agent_type", "conversational")
+    llm_cfg = spec.get("llm") or {}
+    llm_provider = str(llm_cfg.get("provider") or "mock")
+    llm_model = str(llm_cfg.get("model") or "mock-analyst")
 
     webapp_path = root / "webapp.py"
-    webapp_code = f'''"""Local conversational web app for {agent_name}, powered by AgentFrontier SDK & local MCP."""
+    webapp_code = f'''"""Local conversational web app for {agent_name}, using Local AgentFrontier MCP + Trace UX."""
 from __future__ import annotations
 
 import json
 import os
+import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from agentfrontier.agents.templates import build_from_spec
+from agentfrontier.agents.llm import LLMConfig, LLMGateway, LLMMessage
 
 AGENT_DIR = Path(__file__).resolve().parent
 _env_file = AGENT_DIR / ".env"
@@ -573,32 +578,120 @@ if _env_file.exists():
         if "=" in _ln and not _ln.strip().startswith("#"):
             _k, _v = _ln.split("=", 1)
             os.environ.setdefault(_k.strip(), _v.strip())
-af, target = build_from_spec(AGENT_DIR / "agent.spec.json")
+
+MCP_URL = "http://127.0.0.1:{mcp_port}/mcp"
+LLM_PROVIDER = {llm_provider!r}
+LLM_MODEL = {llm_model!r}
+
+
+def call_mcp(tool_name: str, arguments: dict | None = None) -> tuple[dict, float]:
+    t0 = time.monotonic()
+    payload = json.dumps({{
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {{"name": tool_name, "arguments": arguments or {{}}}},
+    }}).encode("utf-8")
+    req = urllib.request.Request(MCP_URL, data=payload, headers={{"Content-Type": "application/json"}}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    ms = round((time.monotonic() - t0) * 1000, 1)
+    content = (raw.get("result") or {{}}).get("content") or []
+    parsed = json.loads(content[0]["text"]) if (content and isinstance(content[0], dict) and "text" in content[0]) else raw
+    return parsed, ms
+
+
+def run_agent_via_mcp(question: str) -> tuple[str, list[dict]]:
+    trace: list[dict] = []
+    src_res, ms1 = call_mcp("list_sources", {{}})
+    sources = src_res.get("sources") or []
+    trace.append({{"step": 1, "tool": "list_sources", "ms": ms1, "sources": [s.get("id") for s in sources]}})
+    if not sources:
+        return "No data sources found in local AgentFrontier MCP.", trace
+    source_id = sources[0]["id"]
+
+    gen_res, ms2 = call_mcp("generate_sql", {{"question": question, "source": source_id}})
+    diag_gen = gen_res.get("diagnostics") or {{}}
+    sql_to_run = gen_res.get("governed_sql") or gen_res.get("raw_sql") or ""
+    trace.append({{
+        "step": 2,
+        "tool": "generate_sql",
+        "ms": ms2,
+        "source": source_id,
+        "sql": sql_to_run,
+        "cache_hit": bool((diag_gen.get("semantic_cache") or {{}}).get("cache_hit")),
+        "masked_fields": (gen_res.get("governance") or {{}}).get("masked_fields", []),
+    }})
+    if not sql_to_run:
+        return f"Could not generate SQL: {{json.dumps(gen_res)}}", trace
+
+    run_res, ms3 = call_mcp("run_query", {{"sql": sql_to_run, "source": source_id}})
+    rows = run_res.get("rows") or []
+    diag_run = run_res.get("diagnostics") or {{}}
+    trace.append({{
+        "step": 3,
+        "tool": "run_query",
+        "ms": ms3,
+        "row_count": len(rows),
+        "governance_applied": bool(diag_run.get("governance_applied")),
+    }})
+
+    summary_lines = [f"Source: {{source_id}} | Rows: {{len(rows)}} | Model: {{LLM_PROVIDER}}/{{LLM_MODEL}}"]
+    for r in rows[:20]:
+        summary_lines.append("• " + " | ".join(f"{{k}}: {{v}}" for k, v in r.items()))
+    fallback = "\\n".join(summary_lines) if rows else f"No matching rows returned from {{source_id}}."
+
+    if LLM_PROVIDER != "mock" and rows:
+        try:
+            gw = LLMGateway(LLMConfig(provider=LLM_PROVIDER, model=LLM_MODEL))
+            prompt = f"User question: {{question}}\\nGoverned MCP query results (PII-masked):\\n{{json.dumps(rows[:20], default=str)}}\\nProvide a concise, accurate analyst response."
+            llm_out = gw.complete([LLMMessage(role="user", content=prompt)])
+            if llm_out and getattr(llm_out, "text", None):
+                return llm_out.text, trace
+        except Exception:
+            pass
+    return fallback, trace
+
 
 HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><title>{agent_name} · Local Chat</title>
 <style>
 body{{font-family:Segoe UI,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;display:flex;flex-direction:column;height:100vh}}
-header{{padding:16px 24px;background:#0f172a;border-bottom:1px solid #1e293b;font-weight:700}}
-#chat{{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:12px}}
-.msg{{max-width:75%;padding:12px 16px;border-radius:12px;line-height:1.45;white-space:pre-wrap}}
+header{{padding:14px 24px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}
+.badge{{background:#1e293b;border:1px solid #334155;padding:4px 10px;border-radius:999px;font-size:12px;color:#38bdf8}}
+#chat{{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:14px}}
+.msg{{max-width:78%;padding:12px 16px;border-radius:12px;line-height:1.45;white-space:pre-wrap}}
 .u{{align-self:flex-end;background:#1d4ed8;color:#fff}}
 .b{{align-self:flex-start;background:#1e293b;border:1px solid #334155}}
+details.trace{{margin-top:8px;font-size:12px;color:#94a3b8;background:#0b1120;border:1px solid #1e293b;border-radius:8px;padding:6px 10px}}
+details.trace pre{{margin:6px 0 0;white-space:pre-wrap;color:#cbd5e1;font-size:11.5px}}
 form{{display:flex;gap:10px;padding:16px 24px;background:#0f172a;border-top:1px solid #1e293b}}
 input{{flex:1;padding:12px;border-radius:10px;border:1px solid #334155;background:#020617;color:#f8fafc;font-size:15px}}
 button{{padding:12px 22px;border-radius:10px;border:none;background:#38bdf8;color:#020617;font-weight:700;cursor:pointer}}
 </style></head>
 <body>
-<header>{agent_name} · Local AgentFrontier Web App (MCP: http://127.0.0.1:{mcp_port}/mcp)</header>
+<header>
+  <div><strong>{agent_name}</strong> · Local AgentFrontier Web App</div>
+  <div><span class="badge">Model: {llm_provider} / {llm_model}</span> <span class="badge">MCP: http://127.0.0.1:{mcp_port}/mcp</span></div>
+</header>
 <div id="chat"></div>
 <form id="f"><input id="q" placeholder="Ask your governed database agent..." required /><button>Send</button></form>
 <script>
 const chat=document.getElementById("chat"), q=document.getElementById("q");
-function add(txt,cls){{const d=document.createElement("div");d.className="msg "+cls;d.textContent=txt;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;}}
+function add(txt,cls,trace){{
+  const d=document.createElement("div"); d.className="msg "+cls; d.textContent=txt;
+  if(trace&&trace.length){{
+    const det=document.createElement("details"); det.className="trace";
+    const sum=document.createElement("summary"); sum.textContent="Agent Trace ("+trace.length+" MCP calls)";
+    const pre=document.createElement("pre"); pre.textContent=JSON.stringify(trace,null,2);
+    det.appendChild(sum); det.appendChild(pre); d.appendChild(det);
+  }}
+  chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
+}}
 document.getElementById("f").onsubmit=async(e)=>{{
   e.preventDefault(); const msg=q.value.trim(); if(!msg) return; q.value=""; add(msg,"u");
   const r=await fetch("/chat",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{message:msg}})}});
-  const j=await r.json(); add(j.reply||JSON.stringify(j,null,2),"b");
+  const j=await r.json(); add(j.reply||JSON.stringify(j,null,2),"b",j.trace);
 }};
 </script></body></html>"""
 
@@ -612,14 +705,16 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length) or b"{{}}")
         msg = body.get("message", "")
-        res = target.run(msg) if hasattr(target, "run") else target.ask(msg)
-        reply = getattr(res, "output", None) or str(res)
+        try:
+            reply, trace = run_agent_via_mcp(msg)
+        except Exception as exc:
+            reply, trace = f"MCP call error ({{MCP_URL}}): {{exc}}", []
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
-        self.wfile.write(json.dumps({{"reply": reply}}).encode("utf-8"))
+        self.wfile.write(json.dumps({{"reply": reply, "model": f"{{LLM_PROVIDER}}/{{LLM_MODEL}}", "trace": trace}}, default=str).encode("utf-8"))
 
 
 if __name__ == "__main__":
-    print("Serving {agent_name} at http://127.0.0.1:{web_port}")
+    print("Serving {agent_name} ({llm_provider}/{llm_model}) at http://127.0.0.1:{web_port} via MCP {mcp_port}")
     HTTPServer(("127.0.0.1", {web_port}), Handler).serve_forever()
 '''
     webapp_path.write_text(webapp_code, encoding="utf-8")

@@ -778,7 +778,10 @@ def test_deploy_local_webapp_start_mcp_uses_local_mcp(tmp_path, monkeypatch):
     assert res["mcp_health"] in ("ok", "failed")
     assert "agentfrontier start" in res["mcp_start_cmd"]
     assert res["mcp_stop_cmd"] == "agentfrontier stop"
-    assert ".env" in (proj / "webapp.py").read_text(encoding="utf-8")
+    web_src = (proj / "webapp.py").read_text(encoding="utf-8")
+    assert ".env" in web_src
+    assert "call_mcp" in web_src and "list_sources" in web_src and "generate_sql" in web_src and "run_query" in web_src
+    assert "Agent Trace" in web_src and "LLM_MODEL" in web_src
 
     local_mock = cp.estimate_monthly_cost("local", llm_provider="mock", model="mock-analyst")
     assert local_mock["total_max_usd"] == 0.0
