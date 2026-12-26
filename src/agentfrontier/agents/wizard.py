@@ -582,6 +582,8 @@ def run_agent_wizard(
                         region=region,
                         resource_group=azure_rg or None,
                         project_id=gcp_project or None,
+                        firewall_mode=str(state.get("firewall_mode") or "enterprise"),
+                        client_ip=state.get("client_ip") or None,
                         dry_run=dry_run,
                         progress_fn=emit,
                         confirm_fn=lambda q: _ask(q, "y", input_fn=input_fn).lower().startswith("y"),
@@ -688,7 +690,25 @@ def run_agent_wizard(
                             "",
                             input_fn=input_fn,
                         )
-                        emit(f"  Provisioning PostgreSQL & secret store on {cloud.upper()}...")
+                        fw_raw = _ask(
+                            "Database firewall policy: enterprise (your IP + MCP IP only) or public (0.0.0.0-255.255.255.255)? (enterprise|public)",
+                            "enterprise",
+                            input_fn=input_fn,
+                        ).strip().lower()
+                        firewall_mode = "public" if fw_raw.startswith("p") else "enterprise"
+                        client_ip = ""
+                        if firewall_mode == "enterprise":
+                            from .cloud_provisioner import _detect_public_ip
+
+                            detected_ip = _detect_public_ip() if not dry_run else ""
+                            client_ip = _ask(
+                                "Local/gateway public IP to allow for DB seeding",
+                                detected_ip or "",
+                                input_fn=input_fn,
+                            ).strip()
+                        state["firewall_mode"] = firewall_mode
+                        state["client_ip"] = client_ip
+                        emit(f"  Provisioning PostgreSQL & secret store on {cloud.upper()} (firewall: {firewall_mode})...")
                         prov = af.provision_cloud_database(
                             cloud,
                             server_name=srv_name,
@@ -698,6 +718,8 @@ def run_agent_wizard(
                             region=region,
                             resource_group=azure_rg or None,
                             project_id=gcp_project or None,
+                            firewall_mode=firewall_mode,
+                            client_ip=client_ip or None,
                             dry_run=dry_run,
                             progress_fn=emit,
                             confirm_fn=lambda q: _ask(q, "y", input_fn=input_fn).lower().startswith("y"),
@@ -1093,6 +1115,24 @@ def run_agent_wizard(
                 )
                 deploy_out = dep.to_dict()
                 deploy_out["portal_url"] = dep.metadata.get("portal_url", "")
+                outbound_ips = list((dep.metadata.get("dedicated_mcp") or {}).get("outbound_ips") or [])
+                fw_mode_used = str(state.get("firewall_mode") or "enterprise")
+                srv_for_fw = str(state.get("cloud_server_name") or "")
+                is_af_prov = bool(state.get("provisioned_by_agentfrontier", False))
+                if not dry_run and fw_mode_used == "enterprise" and outbound_ips:
+                    if srv_for_fw and is_af_prov:
+                        from .cloud_provisioner import allow_mcp_ips_on_cloud_db
+
+                        allow_mcp_ips_on_cloud_db(
+                            cloud,
+                            server_name=srv_for_fw,
+                            outbound_ips=outbound_ips,
+                            resource_group=azure_rg or None,
+                            project_id=gcp_project or None,
+                            progress_fn=emit,
+                        )
+                    else:
+                        emit(f"  [Enterprise Firewall] Allow these MCP Container App outbound IP(s) on your database firewall: {', '.join(outbound_ips)}")
                 res_file = agent_path / "deployments" / "deployment_result.json"
                 emit(
                     "\n======================================================================\n"

@@ -132,6 +132,8 @@ def provision_cloud_database(
     project_id: str | None = None,
     keyvault_name: str | None = None,
     password_secret: str = "pg-password",
+    firewall_mode: str = "enterprise",
+    client_ip: str | None = None,
     dry_run: bool = False,
     progress_fn: Any = None,
     confirm_fn: Any = None,
@@ -146,6 +148,8 @@ def provision_cloud_database(
     reg = region or CLOUD_DEFAULTS[c]["region"]
     pwd = admin_password or f"Af!{secrets.token_urlsafe(14)}"
     secret_name = password_secret or "pg-password"
+    fw_mode = "public" if str(firewall_mode or "").strip().lower() == "public" else "enterprise"
+    resolved_client_ip = (client_ip or "").strip() or (_detect_public_ip() if not dry_run else "") or ""
 
     if c == "azure":
         rg = resource_group or f"{server_name}-rg"
@@ -179,7 +183,7 @@ def provision_cloud_database(
                             "--resource-group", rg, "--name", server_name, "--location", target_reg,
                             "--admin-user", admin_user, "--admin-password", pwd,
                             "--sku-name", sku_name, "--tier", tier_name, "--storage-size", "32",
-                            "--public-access", "0.0.0.0", "--yes",
+                            "--public-access", (resolved_client_ip if (fw_mode == "enterprise" and resolved_client_ip) else ("None" if fw_mode == "enterprise" else "0.0.0.0")), "--yes",
                         ])
                         if rc_c != 0 and attempt == 0 and ("already used" in err_c.lower() or "alreadyexists" in err_c.lower()):
                             new_srv = f"{server_name[:22]}-{secrets.token_hex(3)}"
@@ -240,13 +244,25 @@ def provision_cloud_database(
                     else:
                         raise AgentFrontierError(AgentFrontierError.CONNECTION_FAILED, f"Azure PostgreSQL create failed: {err_c}")
 
-            log(f"  -> Ensuring Azure PostgreSQL firewall allows local seeding & Container App MCP...")
-            _try_cli([
-                az, "postgres", "flexible-server", "firewall-rule", "create",
-                "--resource-group", rg, "--server-name", server_name,
-                "--name", "AllowAgentFrontier",
-                "--start-ip-address", "0.0.0.0", "--end-ip-address", "255.255.255.255",
-            ])
+            if fw_mode == "enterprise":
+                if resolved_client_ip:
+                    log(f"  -> Applying enterprise firewall rule: allowing local/gateway IP '{resolved_client_ip}' only (MCP Container App IP will be added after Step 3 deploy)...")
+                    _try_cli([
+                        az, "postgres", "flexible-server", "firewall-rule", "create",
+                        "--resource-group", rg, "--server-name", server_name,
+                        "--name", "AllowAgentFrontierLocal",
+                        "--start-ip-address", resolved_client_ip, "--end-ip-address", resolved_client_ip,
+                    ])
+                else:
+                    log("  -> Enterprise firewall mode active (no local public IP detected; MCP Container App IP will be added after Step 3 deploy).")
+            else:
+                log("  -> Applying public firewall policy (0.0.0.0 - 255.255.255.255) on Azure PostgreSQL...")
+                _try_cli([
+                    az, "postgres", "flexible-server", "firewall-rule", "create",
+                    "--resource-group", rg, "--server-name", server_name,
+                    "--name", "AllowAgentFrontier",
+                    "--start-ip-address", "0.0.0.0", "--end-ip-address", "255.255.255.255",
+                ])
 
             rc_kv, _, _ = _try_cli([az, "keyvault", "show", "--name", kv_name, "--resource-group", rg])
             if rc_kv == 0:
@@ -318,6 +334,8 @@ def provision_cloud_database(
             "sku": "Standard_B1ms" if dry_run else db_sku_used,
             "keyvault_url": kv_url,
             "password_secret": secret_name,
+            "firewall_mode": fw_mode,
+            "client_ip": resolved_client_ip,
             "keyvault_instructions": keyvault_setup_instructions("azure"),
         }
 
@@ -403,16 +421,25 @@ def provision_cloud_database(
             except Exception:
                 pass
 
-        client_ip = _detect_public_ip()
-        target_cidr = f"{client_ip}/32" if client_ip else "0.0.0.0/0"
-        if "0.0.0.0/0" not in existing_nets:
-            nets_to_add = [n for n in (target_cidr, "0.0.0.0/0") if n not in existing_nets]
-            merged_nets = ",".join([*existing_nets, *nets_to_add])
-            log(f"  -> Authorizing client IP '{target_cidr}' and Cloud Run MCP ('0.0.0.0/0') on Cloud SQL firewall...")
-            _try_cli([
-                gcloud, "sql", "instances", "patch", server_name,
-                f"--authorized-networks={merged_nets}", f"--project={proj}", "--quiet",
-            ])
+        target_cidr = f"{resolved_client_ip}/32" if resolved_client_ip else ""
+        if fw_mode == "enterprise":
+            if target_cidr and target_cidr not in existing_nets:
+                merged_nets = ",".join([*existing_nets, target_cidr])
+                log(f"  -> Enterprise Cloud SQL firewall: Authorizing client IP '{target_cidr}' only...")
+                _try_cli([
+                    gcloud, "sql", "instances", "patch", server_name,
+                    f"--authorized-networks={merged_nets}", f"--project={proj}", "--quiet",
+                ])
+        else:
+            public_cidr = "0.0.0.0/0"
+            if public_cidr not in existing_nets:
+                nets_to_add = [n for n in (target_cidr, public_cidr) if n and n not in existing_nets]
+                merged_nets = ",".join([*existing_nets, *nets_to_add])
+                log(f"  -> Authorizing client IP '{target_cidr or public_cidr}' and public ('0.0.0.0/0') on Cloud SQL firewall...")
+                _try_cli([
+                    gcloud, "sql", "instances", "patch", server_name,
+                    f"--authorized-networks={merged_nets}", f"--project={proj}", "--quiet",
+                ])
 
         log(f"  -> Configuring PostgreSQL user '{admin_user}' password...")
         rc_pw, _, _ = _try_cli([
@@ -443,6 +470,8 @@ def provision_cloud_database(
         "status": "dry_run_planned" if dry_run else "provisioned",
         "provisioned_by_agentfrontier": True,
         "server_name": server_name,
+        "firewall_mode": fw_mode,
+        "client_ip": resolved_client_ip,
         "host": host,
         "port": 5432,
         "database": database_name,
@@ -455,6 +484,63 @@ def provision_cloud_database(
         "password_secret": secret_name,
         "keyvault_instructions": keyvault_setup_instructions("gcp"),
     }
+
+
+def allow_mcp_ips_on_cloud_db(
+    cloud: str,
+    *,
+    server_name: str,
+    outbound_ips: list[str],
+    resource_group: str | None = None,
+    project_id: str | None = None,
+    progress_fn: Any = None,
+) -> list[str]:
+    """Allowlist deployed MCP outbound IP(s) on a managed cloud PostgreSQL firewall."""
+    def log(msg: str) -> None:
+        if progress_fn is not None:
+            progress_fn(msg)
+
+    ips = [str(ip).strip() for ip in (outbound_ips or []) if str(ip).strip()]
+    if not ips or not server_name:
+        return []
+    c = normalize_cloud(cloud)
+    added: list[str] = []
+    if c == "azure" and resource_group:
+        az = _find_cli("az")
+        if not az:
+            return []
+        log(f"  -> Adding MCP Container App outbound IP(s) {ips} to Azure PostgreSQL '{server_name}' firewall...")
+        for idx, ip in enumerate(ips, 1):
+            rc, _, _ = _try_cli([
+                az, "postgres", "flexible-server", "firewall-rule", "create",
+                "--resource-group", resource_group,
+                "--server-name", server_name,
+                "--name", f"AllowAgentFrontierMCP_{idx}",
+                "--start-ip-address", ip,
+                "--end-ip-address", ip,
+            ])
+            if rc == 0:
+                added.append(ip)
+    elif c == "gcp" and project_id:
+        gcloud = _find_cli("gcloud")
+        if not gcloud:
+            return []
+        rc_d, out_d, _ = _try_cli([gcloud, "sql", "instances", "describe", server_name, f"--project={project_id}", "--format=json"])
+        existing_nets: list[str] = []
+        if rc_d == 0 and out_d:
+            try:
+                ip_cfg = (json.loads(out_d).get("settings") or {}).get("ipConfiguration") or {}
+                existing_nets = [n["value"] for n in (ip_cfg.get("authorizedNetworks") or []) if n.get("value")]
+            except Exception:
+                pass
+        new_cidrs = [f"{ip}/32" for ip in ips if f"{ip}/32" not in existing_nets]
+        if new_cidrs:
+            merged = ",".join([*existing_nets, *new_cidrs])
+            log(f"  -> Adding MCP outbound IP(s) {new_cidrs} to Cloud SQL '{server_name}' firewall...")
+            rc_p, _, _ = _try_cli([gcloud, "sql", "instances", "patch", server_name, f"--authorized-networks={merged}", f"--project={project_id}", "--quiet"])
+            if rc_p == 0:
+                added.extend(new_cidrs)
+    return added
 
 
 def deploy_cloud_model(

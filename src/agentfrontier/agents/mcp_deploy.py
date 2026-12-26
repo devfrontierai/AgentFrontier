@@ -723,6 +723,36 @@ def deploy_dedicated_mcp_container_app(
         check=True,
     )
     fqdn = (fqdn_proc.stdout or "").strip()
+    outbound_ips: list[str] = []
+    ip_proc = subprocess.run(
+        [
+            az_bin, "containerapp", "show",
+            "--name", app_name,
+            "--resource-group", resource_group,
+            "--query", "properties.outboundIpAddresses",
+            "-o", "json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ip_proc.returncode == 0 and (ip_proc.stdout or "").strip().startswith("["):
+        try:
+            outbound_ips = [str(ip).strip() for ip in json.loads(ip_proc.stdout) if str(ip).strip()]
+        except Exception:
+            pass
+    if (resolved_env_info or {}).get("name") and (resolved_env_info or {}).get("resource_group"):
+        env_ip_proc = subprocess.run(
+            [
+                az_bin, "containerapp", "env", "show",
+                "-n", resolved_env_info["name"], "-g", resolved_env_info["resource_group"],
+                "--query", "properties.staticIp", "-o", "tsv",
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        static_ip = (env_ip_proc.stdout or "").strip()
+        if static_ip and static_ip not in outbound_ips:
+            outbound_ips.append(static_ip)
     mcp_url = f"https://{fqdn}/mcp" if fqdn else ""
     conn_id = ""
     if mcp_url and foundry_endpoint:
@@ -743,6 +773,7 @@ def deploy_dedicated_mcp_container_app(
         "containerapp_env": (resolved_env_info or {}).get("name") or (containerapp_env or ""),
         "containerapp_env_rg": (resolved_env_info or {}).get("resource_group") or (containerapp_env_rg or ""),
         "containerapp_env_id": (resolved_env_info or {}).get("id") or "",
+        "outbound_ips": outbound_ips,
     }
 
 

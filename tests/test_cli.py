@@ -831,3 +831,51 @@ def test_cross_rg_containerapp_env_resolution_and_cleanup_preservation(tmp_path:
     monkeypatch.setattr(md, "_find_az", lambda: "az")
     md.delete_dedicated_mcp_container_app(agent_name="ecommerce-orders-agent", resource_group="rg-agentfrontier-cus", deployments_dir=dep_dir)
     assert not any("containerapp env delete" in " ".join(c) for c in calls)
+
+
+def test_enterprise_vs_public_firewall_and_mcp_ip_allowlist(monkeypatch) -> None:
+    from agentfrontier.agents import cloud_provisioner as cp
+
+    cli_calls: list[list[str]] = []
+    monkeypatch.setattr(cp, "_find_cli", lambda name: "az")
+    monkeypatch.setattr(cp, "_detect_public_ip", lambda: "203.0.113.10")
+
+    def fake_try(cmd):
+        cli_calls.append(list(cmd))
+        if cmd[1:4] == ["group", "show", "--name"]:
+            return 0, "eastus", ""
+        if cmd[1:4] == ["postgres", "flexible-server", "show"]:
+            return 1, "", "NotFound"
+        if cmd[1:4] == ["keyvault", "show", "--name"]:
+            return 0, "{}", ""
+        return 0, "", ""
+
+    monkeypatch.setattr(cp, "_try_cli", fake_try)
+    monkeypatch.setattr(cp, "_run_cli", lambda cmd, input_text=None: (cli_calls.append(list(cmd)), "")[1])
+
+    # Enterprise mode: only client IP, never 0.0.0.0 - 255.255.255.255
+    res_ent = cp.provision_cloud_database(
+        "azure", server_name="af-pg-ent", resource_group="rg-ent",
+        firewall_mode="enterprise", client_ip="203.0.113.10",
+    )
+    assert res_ent["firewall_mode"] == "enterprise"
+    assert any("--public-access" in c and "203.0.113.10" in c for c in cli_calls)
+    assert any("AllowAgentFrontierLocal" in c and "203.0.113.10" in c for c in cli_calls)
+    assert not any("255.255.255.255" in c for c in cli_calls)
+
+    # Public mode: 0.0.0.0 - 255.255.255.255
+    cli_calls.clear()
+    res_pub = cp.provision_cloud_database(
+        "azure", server_name="af-pg-pub", resource_group="rg-pub", firewall_mode="public",
+    )
+    assert res_pub["firewall_mode"] == "public"
+    assert any("AllowAgentFrontier" in c and "255.255.255.255" in c for c in cli_calls)
+
+    # Allow MCP Container App outbound IPs after Step 3 deploy
+    cli_calls.clear()
+    added = cp.allow_mcp_ips_on_cloud_db(
+        "azure", server_name="af-pg-ent", outbound_ips=["20.1.2.3", "20.1.2.4"], resource_group="rg-ent",
+    )
+    assert added == ["20.1.2.3", "20.1.2.4"]
+    assert any("AllowAgentFrontierMCP_1" in c and "20.1.2.3" in c for c in cli_calls)
+    assert any("AllowAgentFrontierMCP_2" in c and "20.1.2.4" in c for c in cli_calls)
